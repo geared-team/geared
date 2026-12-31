@@ -88,7 +88,7 @@ defmodule Geared.Analytics.SlipFlowTest do
   defp column(flows, i), do: Enum.frequencies_by(flows, &Enum.at(&1.keys, i))
 
   test "follows each pull request through its commits and its state", %{flows: flows} do
-    assert length(flows) == 5
+    assert Enum.count(flows) == 5
     assert column(flows, 1) == %{"first_pass" => 2, "follow_up" => 2, "unknown" => 1}
     assert column(flows, 2) == %{"merged" => 3, "closed" => 1, "open" => 1}
   end

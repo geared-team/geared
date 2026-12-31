@@ -11,6 +11,7 @@ defmodule Geared.Analytics do
   """
 
   import Ecto.Query
+  import Geared.Analytics.Fragments, only: [delta: 0]
   import Geared.Analytics.Query
 
   alias Geared.Analytics.{
@@ -238,14 +239,9 @@ defmodule Geared.Analytics do
       })
 
     with_days = fn w ->
-      case days[w] do
-        nil ->
-          human[{w.since, w.until}]
-
-        keys ->
-          day_seconds = Map.new(keys, fn {day, key} -> {day, human[key].total} end)
-          Map.put(human[{w.since, w.until}], :days, day_seconds)
-      end
+      keys = Map.fetch!(days, w)
+      day_seconds = Map.new(keys, fn {day, key} -> {day, human[key].total} end)
+      Map.put(human[{w.since, w.until}], :days, day_seconds)
     end
 
     %{overview: overview, before: before} =

@@ -17,7 +17,7 @@ defmodule Geared.Ingest.McpCaptureTest do
   end
 
   # Moves the capture so that its last event is one minute ago.
-  defp ingest_capture do
+  setup do
     nanos =
       for body <- @capture["logs"],
           %{"scopeLogs" => scopes} <- body["resourceLogs"],
@@ -42,11 +42,11 @@ defmodule Geared.Ingest.McpCaptureTest do
       millis = String.to_integer(headers["x-geared-time"]) + div(shift, 1_000_000)
       Ingest.hook(body, %{headers | "x-geared-time" => to_string(millis)})
     end
+
+    :ok
   end
 
   test "an MCP call has one name in OpenTelemetry and in the hooks" do
-    ingest_capture()
-
     tools =
       from(e in Event,
         where: e.kind in ["tool_result", "tool_size"],
@@ -77,8 +77,6 @@ defmodule Geared.Ingest.McpCaptureTest do
   end
 
   test "a connect and a disconnect of a server are not failures" do
-    ingest_capture()
-
     rows =
       from(e in Event,
         where: e.kind == "mcp_connection",
@@ -102,13 +100,12 @@ defmodule Geared.Ingest.McpCaptureTest do
     [resource] = body["resourceLogs"]
 
     record =
-      for %{"scopeLogs" => scopes} <- [resource],
-          %{"logRecords" => records} <- scopes,
-          r <- records,
-          r["body"]["stringValue"] == "claude_code.mcp_server_connection",
-          do: r
-
-    record = hd(record)
+      Enum.find_value(resource["scopeLogs"], fn scope ->
+        Enum.find(
+          scope["logRecords"],
+          &(&1["body"]["stringValue"] == "claude_code.mcp_server_connection")
+        )
+      end)
 
     changes = Map.merge(%{"status" => "failed", "session.id" => session}, changes)
 
@@ -134,8 +131,6 @@ defmodule Geared.Ingest.McpCaptureTest do
   end
 
   test "a failed connection counts for its server, also for a server without calls" do
-    ingest_capture()
-
     failed_connection("fail-1", %{})
     failed_connection("fail-2", %{"server_name" => "my-notes", "error_code" => "ENOENT"})
     failed_connection("fail-3", %{"server_name" => "my-notes"})
@@ -168,8 +163,6 @@ defmodule Geared.Ingest.McpCaptureTest do
   end
 
   test "a custom agent keeps its name in OpenTelemetry and in the hooks" do
-    ingest_capture()
-
     assert [%{agent_type: "synthetic-reviewer", runs: 1, requests: 2}] = Subagents.rows(filters())
   end
 end

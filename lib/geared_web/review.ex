@@ -269,7 +269,7 @@ defmodule GearedWeb.Review do
         tone: :worse,
         text: "#{who.(r.team)}#{r.tool} fails more often.",
         numbers:
-          "#{pct(r.rate)} of #{r.calls} calls in the last #{c[:window_hours]} h, #{pct(r.before_rate)} of #{r.before_calls} in the #{c[:baseline_days]} days before",
+          "#{Metrics.percent(r.rate)} of #{r.calls} calls in the last #{c[:window_hours]} h, #{Metrics.percent(r.before_rate)} of #{r.before_calls} in the #{c[:baseline_days]} days before",
         href:
           Filters.path(range_query, filters, "/sessions",
             tool_error: r.tool,
@@ -353,8 +353,6 @@ defmodule GearedWeb.Review do
 
   defp team(%{chosen_teams: [_ | _] = teams}), do: Enum.join(teams, ",")
   defp team(_filters), do: nil
-
-  defp pct(share), do: "#{round(share * 100)}%"
 
   @doc """
   The home page as Markdown, for "Copy as text": the title, the window,

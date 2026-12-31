@@ -8,8 +8,8 @@ The [role policy](installation.md#roles) applies to pages, direct links and CSV 
 | Person pages and personal charts | Everyone | Everyone | Self only |
 | Adoption and charts that compare people | Yes | Yes | Geared redirects Adoption to the member's page and blocks comparison charts. |
 | Practices | Yes | Yes | No |
-| Spend by person and supervision by person | Everyone | Everyone | No |
-| Sessions, timelines, spend outcomes, waste and tool failures | Everyone | Everyone | Self only |
+| Token cost by person and supervision by person | Everyone | Everyone | No |
+| Sessions, timelines, token cost by outcome, waste and tool failures | Everyone | Everyone | Self only |
 | Data health rows, device names and installation IDs | Everyone | Everyone | Self only |
 | Context savings estimates | All | All | All |
 | Session links in Context savings | All | All | Only on the member's personal view |
@@ -17,6 +17,7 @@ The [role policy](installation.md#roles) applies to pages, direct links and CSV 
 | Changes | Read and edit | Read and edit | Read shared changes and own changes |
 | Person page view history | Everyone | Self only | Self only |
 | Account, personal tokens and turn labels | Self only | Self only | Self only |
+| Enterprise spend and provider connections | Yes | No | No |
 | Admin, rollout, settings, integrations and audit log | Yes | No | No |
 
 A member's email must match the recorded email exactly, including case. Geared redirects a member who opens another person's page or session to the home page.
@@ -36,7 +37,7 @@ See [ingest tokens](agents.md#ingest-tokens) for the identity rules. Personal to
 | `spend` by model, agent, repository, issue, plan or enabled team | Yes | Yes |
 | `toolset`, `permissions`, `pull-requests` | Yes | Yes |
 
-The default Spend export groups rows by person. A member must select an aggregate breakdown, such as `/export/spend?split=model`. The pull request file omits person names and session IDs for all roles.
+The default Token cost export groups rows by person. A member must select an aggregate breakdown, such as `/export/spend?split=model`. The pull request file omits person names and session IDs for all roles.
 
 Geared returns HTTP 403 for a restricted export or a request for another person on a personal export. Aggregate exports ignore the `person` parameter.
 

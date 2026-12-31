@@ -37,6 +37,19 @@ defmodule Geared.Ingest.BufferTest do
     assert Repo.aggregate(Event, :count) == expected
   end
 
+  test "the buffer counts the incoming rows and accepts an exact fit" do
+    buffer = start_buffer(max_rows: 2)
+    one = Ingest.prepare("logs", request_log("one"), %{})
+    two = Ingest.prepare("logs", request_log("two"), %{})
+    first = push(buffer, one)
+    assert [_, _ | _] = item().rows
+    assert {:error, :full} = Buffer.push(buffer, item())
+    second = push(buffer, two)
+    assert :ok = Buffer.flush(buffer)
+    assert {:reply, :ok} = reply(first)
+    assert {:reply, :ok} = reply(second)
+  end
+
   test "a full buffer refuses the next body" do
     buffer = start_buffer(max_rows: 1)
 
@@ -178,13 +191,7 @@ defmodule Geared.Ingest.BufferTest do
     # The hook comes first in the batch. The OpenTelemetry rows still store first.
     assert [] = Ingest.store([hook, otlp])
 
-    assert [team] =
-             Repo.all(
-               from e in Event,
-                 where: e.source == "hook" and e.session_id == ^session,
-                 select: e.attributes["team.name"]
-             )
-
+    assert [team] = hook_teams(session)
     assert team == hd(otlp.rows).attributes["team.name"]
   end
 
@@ -205,13 +212,15 @@ defmodule Geared.Ingest.BufferTest do
                )
              ])
 
-    teams =
-      Repo.all(
-        from e in Event,
-          where: e.source == "hook" and e.session_id == ^session,
-          select: e.attributes["team.name"]
-      )
+    assert Enum.sort(hook_teams(session)) ==
+             Enum.sort(["Platform", hd(otlp.rows).attributes["team.name"]])
+  end
 
-    assert Enum.sort(teams) == Enum.sort(["Platform", hd(otlp.rows).attributes["team.name"]])
+  defp hook_teams(session) do
+    Repo.all(
+      from e in Event,
+        where: e.source == "hook" and e.session_id == ^session,
+        select: e.attributes["team.name"]
+    )
   end
 end

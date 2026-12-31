@@ -266,11 +266,10 @@ defmodule GearedWeb.AttentionLive do
   # With teams, a total row for each team, then a row for each of its
   # people. Without teams, a row for each person.
   defp load_rows(load, range_query, true) do
-    teams = Analytics.supervision_teams(load)
+    by_team = Enum.group_by(load, & &1.team)
 
-    Enum.flat_map(teams, fn t ->
-      [{team_label(t.team), nil, true, t}] ++
-        person_rows(Enum.filter(load, &(&1.team == t.team)), range_query)
+    Enum.flat_map(Analytics.supervision_teams(load), fn t ->
+      [{team_label(t.team), nil, true, t} | person_rows(by_team[t.team], range_query)]
     end)
   end
 

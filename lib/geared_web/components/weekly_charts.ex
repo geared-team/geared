@@ -13,11 +13,10 @@ defmodule GearedWeb.WeeklyCharts do
            ] ++ @rates
 
   def load(id, f, _) do
-    weeks = Analytics.Calendar.recent_weeks(f, 9)
+    {weeks, rest} = Enum.split(Analytics.Calendar.recent_weeks(f, 9), 8)
 
     series =
       weeks
-      |> Enum.take(8)
       |> Enum.reverse()
       |> Task.async_stream(
         Geared.Tenant.wrap(fn %{since: a, until: b, from: date, to: last, full: full} ->
@@ -41,7 +40,7 @@ defmodule GearedWeb.WeeklyCharts do
       |> Enum.map(fn {:ok, w} -> w end)
 
     totals = if id == "P1", do: Overview.overview(f).total, else: ChartPeople.rows(f)
-    %{series: series, totals: totals, truncated: length(weeks) > 8}
+    %{series: series, totals: totals, truncated: rest != []}
   end
 
   def chart(assigns) do

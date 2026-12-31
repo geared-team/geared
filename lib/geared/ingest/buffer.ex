@@ -5,6 +5,8 @@ defmodule Geared.Ingest.Buffer do
   unknown, so the sender can retry.
 
   A task starts every second or when the buffer has 1,000 pending rows.
+  The row limit includes writes in progress. An empty buffer accepts one
+  payload even if it exceeds the limit.
   The buffer accepts new calls during a write. It keeps pending items
   for retry and tries to drain them at shutdown.
   """
@@ -66,11 +68,14 @@ defmodule Geared.Ingest.Buffer do
 
   @impl true
   def handle_call({:push, item}, from, state) do
-    if state.rows >= state.opts.max_rows do
+    total = state.rows + rows(item)
+
+    # A single payload must be able to make progress after the queue drains.
+    if state.rows > 0 and total > state.opts.max_rows do
       {:reply, {:error, :full}, state}
     else
       item = Map.put(item, :from, from)
-      state = %{state | items: [item | state.items], rows: state.rows + rows(item)}
+      state = %{state | items: [item | state.items], rows: total}
       state = if pending(state) >= state.opts.batch_rows, do: start_flush(state), else: state
       {:noreply, state}
     end

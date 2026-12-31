@@ -114,12 +114,14 @@ defmodule GearedWeb.DeliveryViz do
     changes_by_team = Enum.group_by(changes, & &1.team)
     teams = Enum.uniq(Map.keys(by_team) ++ Map.keys(changes_by_team))
 
+    multiple_teams? = match?([_, _ | _], teams)
+
     {kind, lanes, more} =
       cond do
         length(people_lanes) <= @max_lanes ->
           {:people, group(people_lanes), 0}
 
-        length(teams) > 1 ->
+        multiple_teams? ->
           team_lanes =
             for team <- teams do
               ls = by_team[team] || []
@@ -141,7 +143,7 @@ defmodule GearedWeb.DeliveryViz do
       lanes: lanes,
       more: more,
       idle: idle,
-      groups?: kind == :people and length(teams) > 1
+      groups?: kind == :people and multiple_teams?
     }
   end
 
@@ -175,7 +177,7 @@ defmodule GearedWeb.DeliveryViz do
   end
 
   defp order(lane), do: {-lane.merged, -lane.spend, lane.label}
-  defp sum(rows, field), do: rows |> Enum.map(&Map.fetch!(&1, field)) |> Enum.sum()
+  defp sum(rows, field), do: Enum.sum_by(rows, &Map.fetch!(&1, field))
 
   @doc """
   The average cost of each agent and bucket: `%{agent => [%{bucket,
@@ -361,7 +363,7 @@ defmodule GearedWeb.DeliveryViz do
     group_gap = if assigns.laid.groups?, do: 14, else: 0
     plot_w = @width - gutter - right
     x = scale_x(assigns.since, assigns.until, gutter, plot_w)
-    circles? = assigns.laid.lanes |> Enum.map(& &1.merged) |> Enum.sum() <= @circles
+    circles? = sum(assigns.laid.lanes, :merged) <= @circles
 
     {laid_lanes, bottom} =
       assigns.laid.lanes
@@ -794,6 +796,10 @@ defmodule GearedWeb.DeliveryViz do
 
     series =
       for {agent, cs} <- agents(priced) do
+        agent_costs = Enum.map(cs, & &1.cost)
+        total = Enum.sum(agent_costs)
+        count = length(cs)
+
         points =
           for p <- weekly[agent] do
             {x1, x2} = span(p.bucket, assigns, x)
@@ -817,10 +823,11 @@ defmodule GearedWeb.DeliveryViz do
           dots: if(circles?, do: dots, else: []),
           paths: if(circles?, do: [], else: paths(dots, 16)),
           points: points,
-          segments: Enum.zip(points, tl(points ++ [nil])) |> Enum.reject(&is_nil(elem(&1, 1))),
-          average: average(cs),
-          count: length(cs),
-          costs: Enum.map(cs, & &1.cost),
+          segments: Enum.zip(points, Enum.drop(points, 1)),
+          average: total / count,
+          count: count,
+          median: Stats.quantile(agent_costs, 0.5),
+          total: total,
           label_y: List.last(points).y
         }
       end
@@ -990,10 +997,10 @@ defmodule GearedWeb.DeliveryViz do
               <.td csv={agent_label(s.agent)}>{agent_label(s.agent)}</.td>
               <.td csv={s.count} right>{s.count}</.td>
               <.td csv={s.average} places={2} right>{usd(s.average)}</.td>
-              <.td csv={Stats.quantile(s.costs, 0.5)} places={2} right>
-                {usd(Stats.quantile(s.costs, 0.5))}
+              <.td csv={s.median} places={2} right>
+                {usd(s.median)}
               </.td>
-              <.td csv={Enum.sum(s.costs)} places={2} right>{usd(Enum.sum(s.costs))}</.td>
+              <.td csv={s.total} places={2} right>{usd(s.total)}</.td>
             </tr>
           </tbody>
         </:table>
@@ -1043,14 +1050,7 @@ defmodule GearedWeb.DeliveryViz do
 
   # The x range of a bucket, cut to the window.
   defp span(b, assigns, x) do
-    finish =
-      case assigns.bucket do
-        "hour" -> NaiveDateTime.add(b, 3600)
-        "day" -> NaiveDateTime.add(b, 86_400)
-        "week" -> NaiveDateTime.add(b, 7 * 86_400)
-      end
-
-    {x.(b), x.(finish)}
+    {x.(b), x.(next(b, assigns.bucket))}
   end
 
   defp line_points(values, format, assigns, x, top, h) do

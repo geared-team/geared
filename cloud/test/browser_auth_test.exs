@@ -58,6 +58,27 @@ defmodule GearedCloud.BrowserAuthTest do
     refute get_session(logged_out, :cloud_session)
   end
 
+  test "cost line exports and audit records stay with the selected organization", %{conn: conn} do
+    user = user_fixture()
+    first = organization(user, "First")
+    second = organization(user, "Second")
+
+    for {id, email} <- [{first.id, "first@example.org"}, {second.id, "second@example.org"}] do
+      Tenant.run(id, fn -> Geared.Fixtures.sessions("web", [{"shared", email, 1.0}]) end)
+    end
+
+    opened = post(login(conn, user), ~p"/o/#{first.slug}/open")
+    csv = get(opened, ~p"/export/cost-lines?org_id=#{second.id}") |> response(200)
+    assert csv =~ "first@example.org"
+    refute csv =~ "second@example.org"
+
+    assert [%{action: "Started CSV export for cost-lines"}] =
+             Tenant.run(first.id, &Geared.Instance.recent/0)
+
+    assert Tenant.run(second.id, &Geared.Instance.recent/0) == []
+    assert Tenant.run(nil, &Geared.Instance.recent/0) == []
+  end
+
   test "missing storage or a missing tenant user never opens the public dashboard", %{conn: conn} do
     user = user_fixture()
     org = organization(user, "Acme")

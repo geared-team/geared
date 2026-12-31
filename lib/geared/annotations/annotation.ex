@@ -62,13 +62,13 @@ defmodule Geared.Annotations.Annotation do
     |> update_change(:rollout_name, &String.trim/1)
     |> update_change(:rollout_command, &String.trim/1)
     |> validate_required([:local_at, :title])
-    |> validate_length(:title, max: 80)
-    |> validate_length(:note, max: 2000)
-    |> validate_length(:person, max: 200)
+    |> validate_length(:title, max: 80, count: :graphemes)
+    |> validate_length(:note, max: 2000, count: :graphemes)
+    |> validate_length(:person, max: 200, count: :graphemes)
     |> validate_format(:repo, ~r"^[\w.-]+/[\w.-]+$", message: "use owner/name")
     |> validate_inclusion(:rollout_kind, @kinds)
-    |> validate_length(:rollout_name, max: 200)
-    |> validate_length(:rollout_command, max: 200)
+    |> validate_length(:rollout_name, max: 200, count: :graphemes)
+    |> validate_length(:rollout_command, max: 200, count: :graphemes)
     |> validate_rollout()
   end
 

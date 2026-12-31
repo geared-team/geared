@@ -17,7 +17,7 @@ defmodule Geared.Analytics.People do
   import Ecto.Query
   alias Geared.{Repo, Rollups}
   alias Geared.Accounts.Team
-  alias Geared.Analytics.{Calendar, Overview, Practices, Query, Stages, Timing}
+  alias Geared.Analytics.{Calendar, Overview, Query, Stages, Stats, Timing}
 
   @doc """
   The people in the filters, their rows by team, and the count of active
@@ -61,7 +61,7 @@ defmodule Geared.Analytics.People do
 
     %{
       people: rows,
-      active: Enum.count(Map.keys(days), &(&1 != nil)),
+      active: map_size(days),
       agent_only: Enum.count(known, &(&1.active_days == 0)),
       weekly: weekly(filters, active),
       teams:
@@ -138,9 +138,8 @@ defmodule Geared.Analytics.People do
   - `approvals`: the approvals by hand
     (`Geared.Analytics.Permissions.approvals_by_hand/1`).
   - `turns`: the turns that a person started in interactive sessions in
-    the window, and `long_waits`: those whose answer came more than
-    #{div(Timing.away(), 60)} minutes after the end of the turn, the
-    threshold of `Geared.Analytics.Timing`.
+    the window, and `long_waits`: those whose response time after the turn
+    exceeded the threshold from `Geared.Analytics.Timing.away/0`.
   - `ended`: the turns with a known end (`end_status`, from the hook), and
     `interrupted`: those that ended with an interrupt. Without the hook,
     `ended` is 0 and the interrupts are not collected.
@@ -256,7 +255,6 @@ defmodule Geared.Analytics.People do
   defp weekly(filters, active) do
     counts =
       active
-      |> Enum.reject(fn {_team, person, _date} -> is_nil(person) end)
       |> Enum.group_by(
         fn {_team, _person, date} ->
           NaiveDateTime.new!(Date.beginning_of_week(date), ~T[00:00:00])
@@ -396,7 +394,7 @@ defmodule Geared.Analytics.People do
 
     Map.new([leverage: :ratio, cost_per_change: :spend_per_delivery], fn {metric, field} ->
       values = for r <- rows, v = Map.fetch!(r, field), v != nil, do: v
-      {metric, %{median: Practices.median(values), people: length(values)}}
+      {metric, %{median: Stats.median(values), people: length(values)}}
     end)
   end
 end

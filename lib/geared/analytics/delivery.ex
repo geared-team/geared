@@ -31,6 +31,7 @@ defmodule Geared.Analytics.Delivery do
 
   import Ecto.Query
   import Geared.Analytics.Query
+  import Geared.Analytics.Stats, only: [median: 1]
   alias Geared.{Repo, Rollups}
   alias Geared.Activity.Event
   alias Geared.Analytics.Allocation
@@ -105,10 +106,7 @@ defmodule Geared.Analytics.Delivery do
 
   # The `{session_id, name}` pairs of a split, one for each session and
   # name, and the extra columns of each name.
-  defp split_pairs("repo", _sessions, ids) do
-    {work, start} = session_repos(commits(ids), links(ids), starts(ids))
-    {work ++ start, %{}}
-  end
+  defp split_pairs("repo", _sessions, ids), do: {session_repo_pairs(ids), %{}}
 
   defp split_pairs("agent", sessions, ids),
     do: {for(id <- ids, do: {id, sessions[id].agent}), %{}}
@@ -150,17 +148,9 @@ defmodule Geared.Analytics.Delivery do
   (`Geared.Analytics.CostLines`).
   """
   def session_repo_pairs(ids) do
-    {work, start} = session_repos(commits(ids), links(ids), starts(ids))
-    work ++ start
-  end
-
-  # The pairs `{session_id, repo}` of the work in a repository (commits and
-  # pull request links), and of the start repository of the sessions
-  # without work in a repository.
-  defp session_repos(commits, links, starts) do
-    work = Enum.uniq(for r <- commits ++ links, do: {r.session_id, r.repo})
+    work = Enum.uniq(for r <- commits(ids) ++ links(ids), do: {r.session_id, r.repo})
     worked = MapSet.new(work, &elem(&1, 0))
-    {work, for({id, repo} <- starts, not MapSet.member?(worked, id), do: {id, repo})}
+    work ++ Enum.reject(starts(ids), fn {id, _repo} -> MapSet.member?(worked, id) end)
   end
 
   defp stage(key, label, ids, costs),
@@ -206,18 +196,6 @@ defmodule Geared.Analytics.Delivery do
 
   defp min_time(rows), do: rows |> Enum.map(& &1.time) |> Enum.min(DateTime)
   defp hours(from, to), do: max(DateTime.diff(to, from), 0) / 3600
-
-  defp median([]), do: nil
-
-  defp median(values) do
-    sorted = Enum.sort(values)
-    n = length(sorted)
-    mid = div(n, 2)
-
-    if rem(n, 2) == 1,
-      do: Enum.at(sorted, mid),
-      else: (Enum.at(sorted, mid - 1) + Enum.at(sorted, mid)) / 2
-  end
 
   @doc """
   Claude Code sessions with an OpenTelemetry commit count, and how many of

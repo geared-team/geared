@@ -3,34 +3,11 @@ defmodule GearedWeb.ExportControllerTest do
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
+  import Geared.Fixtures, only: [sessions: 2]
   alias Geared.Activity
   alias Geared.Activity.Event
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
-
-  # One priced request for each `{session, email, cost}`, in one payload
-  # of `team`.
-  defp sessions(team, rows) do
-    records =
-      for {id, email, cost} <- rows do
-        %{
-          "timeUnixNano" => "#{System.os_time(:nanosecond) - 3_600_000_000_000}",
-          "body" => %{"stringValue" => "claude_code.api_request"},
-          "attributes" => [
-            attr("session.id", id),
-            attr("user.email", email),
-            attr("request_id", "r-#{id}"),
-            attr("cost_usd", "#{cost}")
-          ]
-        }
-      end
-
-    Geared.Ingest.ingest(
-      "logs",
-      %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]},
-      %{"team.name" => team}
-    )
-  end
 
   defp csv(conn, path) do
     conn = get(conn, path)
@@ -77,7 +54,7 @@ defmodule GearedWeb.ExportControllerTest do
     assert shown == Enum.filter(header, &(&1 in shown))
     assert header == Enum.map(GearedWeb.SessionsLive.columns(), & &1.label)
 
-    assert length(rows) == 55
+    assert Enum.sort(column(header, rows, "Session")) == Enum.sort(for i <- 1..55, do: "w#{i}")
     assert column(header, rows, "Team") |> Enum.uniq() == ["web"]
 
     cost = header |> column(rows, "Token cost (USD)") |> Enum.sum_by(&String.to_float/1)
@@ -112,9 +89,9 @@ defmodule GearedWeb.ExportControllerTest do
 
     {header, rows} = csv(conn, ~p"/export/pull-requests?sort=pull_request&dir=asc")
     assert hd(header) == "Pull request"
-    assert length(rows) == 52
-    assert hd(hd(rows)) == "https://github.com/acme/api/pull/1"
-    assert hd(List.last(rows)) == "https://github.com/acme/api/pull/52"
+
+    assert column(header, rows, "Pull request") ==
+             Enum.map(1..52, &"https://github.com/acme/api/pull/#{&1}")
   end
 
   # A Claude Code request of `model` with tokens of each type, an hour ago.

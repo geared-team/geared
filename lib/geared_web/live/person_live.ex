@@ -165,9 +165,7 @@ defmodule GearedWeb.PersonLive do
     range_query = DateRange.query(range)
     period = Analytics.period(filters)
 
-    team =
-      if socket.assigns.teams?,
-        do: period.overview.teams |> Enum.map(& &1.team) |> Enum.reject(&is_nil/1) |> List.first()
+    team = if socket.assigns.teams?, do: Enum.find_value(period.overview.teams, & &1.team)
 
     data =
       Analytics.concurrently(%{
@@ -196,6 +194,7 @@ defmodule GearedWeb.PersonLive do
 
     review = Review.period(filters, range_query, DateRange.label(range), period, data.extras)
     ratio = review.answers.ratio
+    change = stage_change(data.stage.stage, data.previous_stage, filters)
 
     socket
     |> assign(Map.drop(data, [:extras]))
@@ -204,9 +203,9 @@ defmodule GearedWeb.PersonLive do
       team: team,
       cells: hd(review.columns).cells,
       compared: period.previous != nil,
-      stage_change: stage_change(data.stage.stage, data.previous_stage, filters),
+      stage_change: change,
       answer:
-        stage_answer(who, data.stage, data.previous_stage, range, filters) <>
+        stage_answer(who, data.stage, change, range) <>
           " " <> answer(who, period.overview.total, period.previous, range, filters),
       # Without changes per human hour, the ratios say why, as on the home
       # page.
@@ -221,17 +220,15 @@ defmodule GearedWeb.PersonLive do
 
   # "Ana is in the regular stage, with 12 active days in the last 28 days,
   # up from occasional 30 days earlier."
-  defp stage_answer(who, %{stage: "not_started"}, _previous, _range, _filters),
+  defp stage_answer(who, %{stage: "not_started"}, _change, _range),
     do:
       "#{String.capitalize(who)} #{if who == "you", do: "have", else: "has"} not started: no active day in the data."
 
-  defp stage_answer(who, stage, previous, range, filters) do
+  defp stage_answer(who, stage, change, range) do
     days =
       if stage.stage == "lapsed",
         do: "no active day",
         else: "#{stage.days} active #{if stage.days == 1, do: "day", else: "days"}"
-
-    change = stage_change(stage.stage, previous, filters)
 
     "#{String.capitalize(who)} #{if who == "you", do: "are", else: "is"} in the #{String.downcase(Stages.label(stage.stage))} stage, with #{days} in the #{DateRange.trailing(range, Stages.window_text())}#{if change, do: ", " <> change}."
   end
@@ -372,9 +369,6 @@ defmodule GearedWeb.PersonLive do
   defp changes(1), do: "1 change"
   defp changes(n), do: "#{n} changes"
 
-  defp changes_for(1, who), do: "1 change for #{who}"
-  defp changes_for(n, who), do: "#{n} changes for #{who}"
-
   defp people(1), do: "1 person"
   defp people(n), do: "#{n} people"
 
@@ -416,7 +410,7 @@ defmodule GearedWeb.PersonLive do
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
 
   def render(assigns) do
-    assigns = assign(assigns, totals: @totals, ratios: @ratios)
+    assigns = assign(assigns, totals: @totals, ratios: @ratios, top: Trim.focus(assigns.findings))
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
@@ -596,18 +590,18 @@ defmodule GearedWeb.PersonLive do
       <div class="grid items-start gap-3 lg:grid-cols-2">
         <Leverage.trim
           here={@range.path}
-          findings={if(@all_findings?, do: @findings, else: Trim.focus(@findings))}
+          findings={if(@all_findings?, do: @findings, else: @top)}
           title="What to change"
           synced={@synced}
         >
           <.link
-            :if={length(@findings) > length(Trim.focus(@findings))}
+            :if={length(@findings) > length(@top)}
             id="all-findings"
             patch={Table.with_query(@range, findings: if(!@all_findings?, do: "all"))}
             class="mt-2 inline-block text-sm font-medium text-accent-ink hover:underline"
           >
             {if @all_findings?,
-              do: "Show the top #{length(Trim.focus(@findings))}",
+              do: "Show the top #{length(@top)}",
               else: "See all #{length(@findings)} findings"}
           </.link>
           <div id="stuck" class="mt-4 border-t border-border pt-4">
@@ -683,7 +677,7 @@ defmodule GearedWeb.PersonLive do
       </div>
 
       <p :if={@changes != []} id="person-changes" class="text-sm">
-        {changes_for(length(@changes), @who)}. The newest:
+        {changes(length(@changes))} for {@who}. The newest:
         <.link
           id="person-change-newest"
           navigate={~p"/changes?#{%{id: hd(@changes).id}}"}

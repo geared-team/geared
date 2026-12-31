@@ -1,14 +1,19 @@
 defmodule GearedCloud.GitHubControllerTest do
   use GearedWeb.ConnCase, async: false
   import Geared.AccountsFixtures
+  import GearedCloud.Fixtures, only: [organization: 2]
   import Phoenix.LiveViewTest
-  alias GearedCloud.{GitHubApp, GitHubInstallation, Organizations}
+  alias GearedCloud.{GitHubApp, GitHubInstallation}
 
-  defp organization(user, name) do
-    {:ok, request} = GearedCloud.request(%{email: user.email, organization: name}, user)
-    :ok = GearedCloud.decide(request.id, "approved", user)
-    {:ok, slug} = Organizations.reserve(request)
-    Geared.Repo.get_by!(GearedCloud.Organization, slug: slug)
+  defp linked_request(now) do
+    %Geared.Outcomes.PullRequest{
+      url: "https://github.com/example/sample/pull/11",
+      repo: "example/sample",
+      number: 11,
+      state: "open",
+      synced_at: now,
+      first_session_id: "linked"
+    }
   end
 
   setup %{conn: conn} do
@@ -99,21 +104,11 @@ defmodule GearedCloud.GitHubControllerTest do
     user: user
   } do
     alias Geared.{Repo, Tenant}
-    alias Geared.Outcomes.PullRequest
     alias GearedCloud.SyncHealth
     other = organization(user, "Unrelated")
     now = DateTime.utc_now(:second)
 
-    pr = %PullRequest{
-      url: "https://github.com/example/sample/pull/11",
-      repo: "example/sample",
-      number: 11,
-      state: "open",
-      synced_at: now,
-      first_session_id: "linked"
-    }
-
-    Tenant.run(other.id, fn -> Repo.insert!(pr) end)
+    Tenant.run(other.id, fn -> Repo.insert!(linked_request(now)) end)
     Tenant.run(org.id, fn -> SyncHealth.track(fn -> %{errors: []} end) end)
     {:ok, empty, _} = live(conn, ~p"/setup/organization")
     assert has_element?(empty, "#organization-sync", "Last successful sync")
@@ -125,20 +120,10 @@ defmodule GearedCloud.GitHubControllerTest do
     org: org
   } do
     alias Geared.{Repo, Tenant}
-    alias Geared.Outcomes.PullRequest
     now = DateTime.utc_now(:second)
 
-    pr = %PullRequest{
-      url: "https://github.com/example/sample/pull/11",
-      repo: "example/sample",
-      number: 11,
-      state: "open",
-      synced_at: now,
-      first_session_id: "linked"
-    }
-
     Repo.insert!(%GitHubInstallation{org_id: org.id, installation_id: 42, account: "example"})
-    Tenant.run(org.id, fn -> Repo.insert!(pr) end)
+    Tenant.run(org.id, fn -> Repo.insert!(linked_request(now)) end)
     key = :public_key.generate_key({:rsa, 2048, 65537})
     pem = :public_key.pem_encode([:public_key.pem_entry_encode(:RSAPrivateKey, key)])
 

@@ -429,8 +429,7 @@ defmodule Geared.Ingest.HookTest do
 
   test "SessionStart keeps at most 100 installed skills" do
     skills = for i <- 1..150, do: %{"name" => "skill-#{1000 + i}", "scope" => "personal"}
-    assert length(Hook.installed_skills(skills)) == 100
-    assert hd(Hook.installed_skills(skills))["name"] == "skill-1001"
+    assert Hook.installed_skills(skills) == Enum.take(skills, 100)
   end
 
   test "stores no unknown key of a hook body" do

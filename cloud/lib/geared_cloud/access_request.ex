@@ -18,8 +18,8 @@ defmodule GearedCloud.AccessRequest do
     |> update_change(:organization, &String.trim/1)
     |> update_change(:email, &(&1 |> String.trim() |> String.downcase()))
     |> validate_required([:organization, :email])
-    |> validate_length(:organization, max: 120)
-    |> validate_length(:email, max: 160)
+    |> validate_length(:organization, max: 120, count: :graphemes)
+    |> validate_length(:email, max: 160, count: :graphemes)
     |> validate_format(:email, ~r/^[^@,;\s]+@[^@,;\s]+$/, message: "must be an email address")
     |> unique_constraint(:email,
       name: :pending_cloud_request,

@@ -32,52 +32,31 @@ defmodule Geared.Analytics.PluginsTest do
   end
 
   defp skill_run(id, email, at, skill) do
-    Ingest.ingest("logs", %{
-      "resourceLogs" => [
-        %{
-          "resource" => %{"attributes" => [attr("team.name", "web")]},
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => "#{DateTime.to_unix(DateTime.add(at, 10), :nanosecond)}",
-                  "body" => %{"stringValue" => "claude_code.skill_activated"},
-                  "attributes" => [
-                    attr("session.id", id),
-                    attr("user.email", email),
-                    attr("skill.name", skill)
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    })
+    log(id, email, DateTime.add(at, 10), "claude_code.skill_activated", [
+      attr("skill.name", skill)
+    ])
   end
 
   defp command(id, email, at, name) do
+    log(id, email, DateTime.add(at, 5), "claude_code.user_prompt", [
+      attr("prompt_length", 7),
+      attr("command_name", name),
+      attr("command_source", "custom")
+    ])
+  end
+
+  defp log(id, email, at, event, attributes) do
+    record = %{
+      "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+      "body" => %{"stringValue" => event},
+      "attributes" => [attr("session.id", id), attr("user.email", email) | attributes]
+    }
+
     Ingest.ingest("logs", %{
       "resourceLogs" => [
         %{
           "resource" => %{"attributes" => [attr("team.name", "web")]},
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => "#{DateTime.to_unix(DateTime.add(at, 5), :nanosecond)}",
-                  "body" => %{"stringValue" => "claude_code.user_prompt"},
-                  "attributes" => [
-                    attr("session.id", id),
-                    attr("user.email", email),
-                    attr("prompt_length", 7),
-                    attr("command_name", name),
-                    attr("command_source", "custom")
-                  ]
-                }
-              ]
-            }
-          ]
+          "scopeLogs" => [%{"logRecords" => [record]}]
         }
       ]
     })

@@ -115,36 +115,23 @@ defmodule Geared.IngestTest do
     assert Repo.aggregate(MetricPoint, :count) == 2
 
     # The same record in another payload, with another dropped attribute.
-    [rm] = body["resourceMetrics"]
+    points = [
+      "resourceMetrics",
+      Access.at(0),
+      "scopeMetrics",
+      Access.at(0),
+      "metrics",
+      Access.at(0),
+      "sum",
+      "dataPoints"
+    ]
 
-    other =
-      put_in(
-        body["resourceMetrics"],
-        [
-          update_in(
-            rm,
-            ["scopeMetrics", Access.at(0), "metrics", Access.at(0), "sum", "dataPoints"],
-            fn _ -> [point.("Go")] end
-          )
-        ]
-      )
-
+    other = put_in(body, points, [point.("Go")])
     Ingest.ingest("metrics", other)
     assert Repo.aggregate(MetricPoint, :count) == 3
 
     # Two equal records in one payload both stay.
-    twice =
-      put_in(
-        body["resourceMetrics"],
-        [
-          update_in(
-            rm,
-            ["scopeMetrics", Access.at(0), "metrics", Access.at(0), "sum", "dataPoints"],
-            fn _ -> [point.("Zig"), point.("Zig")] end
-          )
-        ]
-      )
-
+    twice = put_in(body, points, [point.("Zig"), point.("Zig")])
     Ingest.ingest("metrics", twice)
     Ingest.ingest("metrics", twice)
     assert Repo.aggregate(MetricPoint, :count) == 5

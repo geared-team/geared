@@ -329,8 +329,6 @@ defmodule GearedWeb.Answers do
   defp changes(1), do: "1 change"
   defp changes(n), do: "#{n} changes"
 
-  defp percent(share), do: "#{round(share * 100)}%"
-
   # The answers of the area pages (`GearedWeb.PageAnswer`). Each takes the
   # headline value of the window, the value of the previous window (nil
   # when the data does not cover it), the `range` of the page and its
@@ -392,7 +390,7 @@ defmodule GearedWeb.Answers do
     do: "No model request had a cost #{PageAnswer.window_words(range)}."
 
   def context(now, before, total, range, filters) do
-    "#{Metrics.name(:context_cost)} cost #{Metrics.format(:context_cost, now)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:context_cost, now, before, filters)}. That is #{percent(now / total)} of token cost."
+    "#{Metrics.name(:context_cost)} cost #{Metrics.format(:context_cost, now)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:context_cost, now, before, filters)}. That is #{Metrics.percent(now / total)} of token cost."
   end
 
   @doc """

@@ -144,6 +144,145 @@ defmodule GearedWeb.MetricAgreementTest do
     n |> String.replace(",", "") |> String.to_float()
   end
 
+  defp href(view, selector) do
+    [path] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(selector)
+      |> LazyHTML.attribute("href")
+
+    path
+  end
+
+  defp export_rows(conn, view, selector) do
+    path = href(view, selector)
+    conn = get(conn, path)
+    assert response_content_type(conn, :csv)
+    [header | rows] = conn |> response(200) |> String.split("\r\n", trim: true)
+    columns = String.split(header, ",")
+    for row <- rows, do: Map.new(Enum.zip(columns, String.split(row, ",")))
+  end
+
+  defp chart_values(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#{selector} tbody td:last-child")
+    |> LazyHTML.attribute("data-csv")
+    |> Enum.map(fn value ->
+      {n, ""} = Float.parse(value)
+      n
+    end)
+  end
+
+  test "a filtered week agrees across Home, charts, drill tables and CSV downloads", %{conn: conn} do
+    lead = Geared.AccountsFixtures.user_fixture(role: "lead", teams: ["web", "api"])
+    conn = log_in_user(conn, lead)
+    first = Date.add(Date.utc_today(), -8)
+    at = DateTime.new!(first, ~T[12:00:00])
+
+    query = %{
+      from: Date.to_iso8601(first),
+      to: Date.to_iso8601(Date.add(first, 6)),
+      team: "WEB",
+      agent: "claude_code"
+    }
+
+    ana = "ana@example.test"
+    bo = "bo@example.test"
+
+    logs("web", [
+      request("history", ana, DateTime.add(at, -8, :day), 8.0),
+      request("before", ana, DateTime.add(at, -1, :day), 16.0),
+      request("first", ana, at, 1.25),
+      request("second", bo, at, 2.5),
+      request("last", ana, DateTime.add(at, 6, :day), 4.0),
+      request("after", bo, DateTime.add(at, 7, :day), 32.0)
+    ])
+
+    logs("api", [request("other-team", ana, at, 64.0)])
+    merged_pr("first", "web", 1, at)
+    merged_pr("last", "web", 2, DateTime.add(at, 6, :day))
+    merged_pr("other-team", "api", 3, at)
+
+    assert 1 ==
+             Geared.Activity.insert(Geared.Activity.Event, [
+               %{
+                 session_id: "other-agent",
+                 source: "otel",
+                 name: "codex.api_request",
+                 kind: "request",
+                 agent: "codex",
+                 time: DateTime.add(at, 0, :microsecond),
+                 attributes: %{"team.name" => "web", "user.email" => ana},
+                 data: %{"cost_usd" => 128.0}
+               }
+             ])
+
+    {:ok, home, _} = live(conn, ~p"/?#{query}")
+    assert has_element?(home, "#total-spend-value", "$7.75")
+    assert String.trim(text(home, "#total-deliveries-value")) == "2"
+    assert chart_values(home, "#weeks-spend-chart-rows") == [16, 7.75]
+    assert chart_values(home, "#weeks-deliveries-chart-rows") == [0, 2]
+
+    {:ok, sessions, _} = live(conn, href(home, "#total-spend-link"))
+    assert has_element?(sessions, "#answer-text", "3 sessions cost $7.75")
+    rows = export_rows(conn, sessions, "#sessions-table-export")
+    assert Enum.sort(Enum.map(rows, & &1["Session"])) == ~w(first last second)
+    assert Enum.sum_by(rows, &String.to_float(&1["Token cost (USD)"])) == 7.75
+
+    {:ok, delivery, _} = live(conn, href(home, "#total-deliveries-link"))
+    assert pull_request_rows(delivery) == 2
+    prs = export_rows(conn, delivery, "#pull-request-table-export")
+
+    assert Enum.sort(Enum.map(prs, & &1["Pull request"])) ==
+             ~w(https://github.com/acme/web/pull/1 https://github.com/acme/web/pull/2)
+
+    Geared.Repo.insert!(%Geared.Annotations.Annotation{at: at, title: "New model", team: "web"})
+    {:ok, spend, _} = live(conn, ~p"/spend?#{query}")
+    render_async(spend, 5_000)
+    assert chart_values(spend, "#chart-cost") == [3.75, 0, 0, 0, 0, 0, 4]
+    marker = URI.parse(href(spend, "#markers-note a"))
+    assert marker.path == "/changes"
+
+    assert URI.decode_query(marker.query) == %{
+             "from" => query.from,
+             "to" => query.to,
+             "team" => "web",
+             "agent" => "claude_code"
+           }
+
+    table =
+      for row <-
+            spend
+            |> render()
+            |> LazyHTML.from_fragment()
+            |> LazyHTML.query("#spend-table tbody tr") do
+        [name, cost | _] =
+          row |> LazyHTML.query("td") |> Enum.map(&String.trim(LazyHTML.text(&1)))
+
+        {name, cost}
+      end
+
+    assert table == [{ana, "$5.25"}, {bo, "$2.50"}]
+    csv = export_rows(conn, spend, "#spend-table-export")
+    assert Enum.map(csv, &{&1["Person"], "$" <> &1["Token cost (USD)"]}) == table
+
+    lines = export_rows(conn, spend, "#cost-lines-export")
+    assert Enum.sum_by(lines, &String.to_float(&1["Token cost (USD)"])) == 7.75
+
+    {:ok, person, _} = live(conn, href(spend, "#spend-ana-example-test a"))
+    assert has_element?(person, "#total-spend-value", "$5.25")
+
+    member = Geared.AccountsFixtures.user_fixture(email: ana, role: "member", teams: ["web"])
+    member_conn = log_in_user(build_conn(), member)
+    {:ok, restricted, _} = live(member_conn, ~p"/spend?#{query}")
+    render_async(restricted, 5_000)
+    {:ok, own, _} = live(member_conn, href(restricted, "#spend-hidden a"))
+    assert has_element?(own, "#total-spend-value", "$5.25")
+  end
+
   test "the pages agree on the shared metrics of one seed, with labels from the registry",
        %{conn: conn} do
     seed(DateTime.utc_now(:second))
@@ -188,8 +327,8 @@ defmodule GearedWeb.MetricAgreementTest do
       end
 
     # Both people have a person, so the table has no Unassigned row.
-    assert length(person_spend) == 2
-    assert_in_delta Enum.sum(person_spend), spend, 0.01 * length(person_spend)
+    assert [_, _] = person_spend
+    assert_in_delta Enum.sum(person_spend), spend, 0.02
 
     {:ok, adoption, _} = live(conn, ~p"/adoption?range=30d")
     assert text(adoption, "#answer-text") =~ "2 people used the agents in the last 30 days"
@@ -331,7 +470,7 @@ defmodule GearedWeb.MetricAgreementTest do
     period = Geared.Analytics.period(filters)
 
     for total <- [period.overview.total, period.previous] do
-      assert length(total.days) == 8
+      assert Enum.count(total.days) == 8
       assert Enum.sum_by(total.days, & &1.deliveries) == total.deliveries
 
       assert Enum.sum_by(total.days, & &1.interactive) ==

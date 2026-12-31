@@ -352,8 +352,6 @@ defmodule Geared.Analytics.Health do
   defp window(%{since: since, until: until} = filters),
     do: %{filters | since: Enum.max([since, DateTime.add(until, -@max_days * 86_400)], DateTime)}
 
-  @detail_tools elem(Geared.Analytics.Attention.categories(), 1)
-
   @columns "session_id, hour, agent, otel_at, hook_at, detail_calls, details_at, prompts, features_at, mode_at, config_at, toolset_at, version, skills_at"
 
   @doc """
@@ -382,7 +380,8 @@ defmodule Geared.Analytics.Health do
   # Skill lists belong to the session. Keep them separate so the agent
   # filter can select activity in one hour and a list in another.
   defp hours(filter, kinds) do
-    tools = Enum.map_join(@detail_tools, ", ", &"'#{&1}'")
+    {_, shell, _, _} = Geared.Analytics.Attention.categories()
+    tools = Enum.map_join(shell, ", ", &"'#{&1}'")
 
     """
     WITH r AS (
@@ -492,9 +491,10 @@ defmodule Geared.Analytics.Health do
 
   # The emails on the roster of the teams in the filters, in lower case,
   # and the person of a person filter.
+  defp roster(%{person: person}) when is_binary(person), do: [String.downcase(person)]
+
   defp roster(filters) do
     teams = Query.team_keys(filters)
-    person = filters[:person] && String.downcase(filters.person)
 
     roster =
       from t in Team,
@@ -505,11 +505,6 @@ defmodule Geared.Analytics.Health do
     roster =
       if teams, do: where(roster, [t], fragment("lower(?)", t.name) in ^teams), else: roster
 
-    roster =
-      if person, do: where(roster, [_, u], fragment("lower(?)", u.email) == ^person), else: roster
-
-    emails = Repo.all(roster)
-
-    if person, do: Enum.uniq([person | emails]), else: emails
+    Repo.all(roster)
   end
 end

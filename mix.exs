@@ -126,6 +126,8 @@ defmodule Geared.MixProject do
       {:phoenix_live_reload, "~> 1.2", only: :dev},
       {:phoenix_live_view, "~> 1.2.0"},
       {:lazy_html, ">= 0.1.0", only: :test},
+      {:credo, "~> 1.7.19", only: [:dev, :test], runtime: false},
+      {:ex_slop, "~> 0.4.5", only: [:dev, :test], runtime: false},
       {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
       {:tailwind, "~> 0.5", runtime: Mix.env() == :dev},
       {:heroicons,
@@ -139,7 +141,7 @@ defmodule Geared.MixProject do
       {:telemetry_poller, "~> 1.0"},
       {:req, "~> 0.5"},
       {:oidcc, "~> 3.9.2"},
-      {:dns_cluster, "~> 0.2.0"},
+      {:dns_cluster, "~> 0.3.1"},
       {:bandit, "~> 1.5"},
       {:dayoff, "~> 0.2"}
     ]
@@ -192,6 +194,10 @@ defmodule Geared.MixProject do
         "tailwind geared --minify",
         "esbuild geared --minify",
         "phx.digest"
+      ],
+      "lint.ci": [
+        "credo suggest --strict --only ExSlop.Check.(Refactor|Readability)|ExSlop.Check.Warning.(BlanketRescue|RescueWithoutReraise|RepoAllThenFilter|QueryInEnumMap|GenserverAsKvStore|DualKeyAccess)|Credo.Check.Warning.(Unused|BoolOperationOnSameValues)",
+        "xref graph --format cycles --label compile --min-cycle-label 2 --fail-above 0"
       ],
       precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"]
     ]

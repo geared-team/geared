@@ -117,7 +117,7 @@ defmodule Geared.Analytics.McpTest do
     assert get_issue.tokens == div(8_000, Geared.Analytics.Context.bytes_per_token())
     assert get_issue.cost > 0
     assert Enum.sum(get_issue.trend) == 3
-    assert length(get_issue.trend) == 30
+    assert Enum.count(get_issue.trend) == 30
 
     assert Mcp.page(filters(["api"])).servers |> Enum.map(&{&1.server, &1.calls}) ==
              [{"github", 1}, {"grafana", 1}]

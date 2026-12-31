@@ -30,8 +30,8 @@ defmodule GearedWeb.TableTest do
   test "a page after the last one gives the first page" do
     rows = Enum.to_list(1..60)
     t = Table.params(%{"page" => "2"}, columns(), {"name", "asc"})
-    assert {[51 | _] = page, %Table{page: 2, total: 60}} = Table.slice(rows, t)
-    assert length(page) == 10
+    assert {page, %Table{page: 2, total: 60}} = Table.slice(rows, t)
+    assert page == Enum.to_list(51..60)
 
     t = Table.params(%{"page" => "9"}, columns(), {"name", "asc"})
     assert {[1 | _], %Table{page: 1, total: 60}} = Table.slice(rows, t)

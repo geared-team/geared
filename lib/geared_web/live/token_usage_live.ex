@@ -105,7 +105,7 @@ defmodule GearedWeb.TokenUsageLive do
           <.usage_stat
             label="Share of input from cache"
             value={
-              read_share(
+              share_label(
                 @total.cache_read_tokens,
                 @total.input_tokens + @total.cache_read_tokens + @total.cache_write_tokens
               )
@@ -172,8 +172,6 @@ defmodule GearedWeb.TokenUsageLive do
 
   defp amount(nil), do: "–"
   defp amount(value), do: usd(value)
-  defp read_share(_, 0), do: "–"
-  defp read_share(n, d), do: "#{Float.round(100 * n / d, 1)}%"
   defp fraction(_, 0), do: "–"
   defp fraction(n, d), do: "#{grouped(n)} of #{grouped(d)}"
 

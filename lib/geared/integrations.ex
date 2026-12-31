@@ -49,13 +49,14 @@ defmodule Geared.Integrations do
   end
 
   @providers [chatgpt: "ChatGPT Enterprise", claude: "Claude Enterprise"]
-  @services [:github, :smtp] ++ Keyword.keys(@providers)
+  @provider_ids Keyword.keys(@providers)
+  @services [:github, :smtp] ++ @provider_ids
 
   def providers, do: @providers
   def services, do: @services
 
   def cost_report(%User{} = actor, provider, first, last)
-      when provider in [:chatgpt, :claude] do
+      when provider in @provider_ids do
     with true <- Geared.Accounts.admin?(actor),
          {:saved, key} <- resolve(provider) do
       Geared.Billing.Client.fetch(provider, key, first, last)
@@ -65,7 +66,7 @@ defmodule Geared.Integrations do
     end
   end
 
-  defp overridden?(service) when service in [:chatgpt, :claude], do: false
+  defp overridden?(service) when service in @provider_ids, do: false
 
   defp overridden?(:github),
     do:
@@ -75,21 +76,19 @@ defmodule Geared.Integrations do
   defp overridden?(:smtp), do: Application.get_env(:geared, Mailer, [])[:relay] not in [nil, ""]
 
   defp resolve(service) do
-    if overridden?(service) do
-      :environment
-    else
-      case Repo.get(Setting, Atom.to_string(service)) do
-        nil ->
-          :unset
+    cond do
+      overridden?(service) -> :environment
+      setting = Repo.get(Setting, Atom.to_string(service)) -> decrypt(service, setting)
+      true -> :unset
+    end
+  end
 
-        setting ->
-          with {:ok, json} <- EncryptedWebhook.decrypt(setting.ciphertext, secret(service)),
-               {:ok, value} <- JSON.decode(json) do
-            {:saved, value}
-          else
-            _ -> :unreadable
-          end
-      end
+  defp decrypt(service, setting) do
+    with {:ok, json} <- EncryptedWebhook.decrypt(setting.ciphertext, secret(service)),
+         {:ok, value} <- JSON.decode(json) do
+      {:saved, value}
+    else
+      _ -> :unreadable
     end
   end
 

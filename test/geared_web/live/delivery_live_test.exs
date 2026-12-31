@@ -192,14 +192,14 @@ defmodule GearedWeb.DeliveryLiveTest do
       assert has_element?(view, "#pr-cost-model", "missing-price")
       assert has_element?(view, "#pr-cost-model", "not priced")
 
-      assert length(
-               view
-               |> element("#pr-cost-model")
-               |> render()
-               |> LazyHTML.from_fragment()
-               |> LazyHTML.query("dd")
-               |> Enum.filter(&(LazyHTML.text(&1) == "$5.00"))
-             ) == 2
+      prices =
+        view
+        |> element("#pr-cost-model")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("dd")
+
+      assert Enum.count(prices, &(LazyHTML.text(&1) == "$5.00")) == 2
 
       assert has_element?(view, "#pr-cost-detail", "Unpriced requests: 1")
     end

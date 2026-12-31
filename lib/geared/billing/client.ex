@@ -174,8 +174,7 @@ defmodule Geared.Billing.Client do
          date = DateTime.to_date(time),
          true <- date in dates and time == midnight(date),
          {unit, value} <- usage(totals["cost_usd"], totals["credits"]),
-         {%Decimal{coef: coef} = amount, ""} when is_integer(coef) <-
-           Decimal.parse(to_string(value)) do
+         {:ok, amount} <- decimal(value) do
       {:ok, [%{date: date, amount: amount, category: "Workspace usage", unit: unit} | rows]}
     end
   end
@@ -194,21 +193,28 @@ defmodule Geared.Billing.Client do
     with {:ok, time, _} <- DateTime.from_iso8601(start),
          date = DateTime.to_date(time),
          true <- date in dates and DateTime.compare(time, midnight(date)) == :eq,
-         {%Decimal{coef: coef} = cents, ""} when is_integer(coef) <- Decimal.parse(amount) do
+         {:ok, cents} <- decimal(amount) do
       row(date, %{cents | exp: cents.exp - 2}, group["cost_type"], rows)
     end
   end
 
   defp add(_, _, _, _), do: :invalid
 
-  defp usage(usd, nil) when is_binary(usd) or is_integer(usd) or is_struct(usd, Decimal),
-    do: {:usd, usd}
-
-  defp usage(nil, credits)
-       when is_binary(credits) or is_integer(credits) or is_struct(credits, Decimal),
-       do: {:credits, credits}
-
+  defp usage(usd, nil), do: {:usd, usd}
+  defp usage(nil, credits), do: {:credits, credits}
   defp usage(_, _), do: :invalid
+
+  defp decimal(value) when is_integer(value) or is_struct(value, Decimal),
+    do: {:ok, Decimal.new(value)}
+
+  defp decimal(value) when is_binary(value) do
+    case Decimal.parse(value) do
+      {%Decimal{coef: coef} = amount, ""} when is_integer(coef) -> {:ok, amount}
+      _ -> :invalid
+    end
+  end
+
+  defp decimal(_), do: :invalid
 
   defp row(date, amount, category, rows) when is_nil(category) or is_binary(category) do
     {:ok, [%{date: date, amount: amount, category: category || "Other", unit: :usd} | rows]}

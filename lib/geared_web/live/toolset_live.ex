@@ -68,11 +68,7 @@ defmodule GearedWeb.ToolsetLive do
 
   @doc "The kind of the URL: `tool` (the default), `mcp`, `skill`, `plugin` or `subagent`."
   def kind(params),
-    do:
-      if(params["kind"] in ["mcp", "skill", "plugin", "subagent"],
-        do: params["kind"],
-        else: "tool"
-      )
+    do: if(List.keymember?(@kinds, params["kind"], 0), do: params["kind"], else: "tool")
 
   @doc "The columns of the table of `kind` and of its CSV export."
   def columns("skill") do
@@ -184,11 +180,7 @@ defmodule GearedWeb.ToolsetLive do
 
   # The rows of a kind, and the report that they come from.
   defp rows("skill", filters) do
-    [page, loads] =
-      [&Skills.page/1, &Analytics.skills/1]
-      |> Task.async_stream(Geared.Tenant.wrap(& &1.(filters)), timeout: :infinity)
-      |> Enum.map(fn {:ok, result} -> result end)
-
+    page = Skills.page(filters)
     cost = Map.new(page.aggregates.cost, &{&1.skill, &1})
 
     rows =
@@ -205,7 +197,7 @@ defmodule GearedWeb.ToolsetLive do
         }
       end
 
-    %{rows: rows, skills: page, loads: loads}
+    %{rows: rows, skills: page}
   end
 
   defp rows("subagent", filters), do: %{rows: Subagents.rows(filters)}
@@ -396,11 +388,12 @@ defmodule GearedWeb.ToolsetLive do
     range = socket.assigns.range
     filters = DateRange.filters(range, socket.assigns.access)
     kind = kind(params)
-    previous = Analytics.previous_window(filters)
+    previous = if kind == "tool", do: Analytics.previous_window(filters)
 
     data =
       Analytics.concurrently(%{
-        now: fn -> Analytics.tool_results(filters) end,
+        now: fn -> if kind in ["tool", "mcp"], do: Analytics.tool_results(filters), else: [] end,
+        loads: fn -> if kind == "skill", do: Analytics.skills(filters) end,
         before: fn -> previous && Analytics.tool_results(previous) end,
         api_errors: fn -> kind == "tool" && Analytics.api_errors(filters) end,
         measures: fn -> if kind == "tool", do: Analytics.measures(filters), else: %{} end,
@@ -420,6 +413,7 @@ defmodule GearedWeb.ToolsetLive do
       kinds: @kinds,
       answer: kind_answer(kind, data),
       api_errors: data.api_errors,
+      loads: data.loads,
       edits: %{
         accepted: data.measures["edits_accepted"] || 0,
         rejected: data.measures["edits_rejected"] || 0
@@ -470,7 +464,7 @@ defmodule GearedWeb.ToolsetLive do
   defp kind_answer("subagent", data), do: subagent_answer(data.kind.rows)
   defp kind_answer(_kind, data), do: answer(data.now, data.before)
 
-  defp assign_kind(socket, "skill", %{rows: rows, skills: page, loads: loads}, filters) do
+  defp assign_kind(socket, "skill", %{rows: rows, skills: page}, filters) do
     by_cost = rows |> Enum.filter(&(&1.cost && &1.cost > 0)) |> Enum.sort_by(&(-&1.cost))
     a = page.aggregates
 
@@ -485,7 +479,6 @@ defmodule GearedWeb.ToolsetLive do
     |> assign(
       a: a,
       installed: Enum.take(a.skills, @chart_rows),
-      loads: loads,
       cost_bars:
         for r <- Enum.take(by_cost, @chart_rows) do
           %{
@@ -718,18 +711,9 @@ defmodule GearedWeb.ToolsetLive do
     """
   end
 
-  defp table_title("skill", n), do: "#{Table.count(n)} #{if n == 1, do: "skill", else: "skills"}"
-
-  defp table_title("plugin", n),
-    do: "#{Table.count(n)} #{if n == 1, do: "plugin", else: "plugins"}"
-
-  defp table_title("subagent", n),
-    do: "#{Table.count(n)} #{if n == 1, do: "subagent type", else: "subagent types"}"
-
-  defp table_title("mcp", n),
-    do: "#{Table.count(n)} MCP #{if n == 1, do: "server", else: "servers"}"
-
-  defp table_title(_kind, n), do: "#{Table.count(n)} #{if n == 1, do: "tool", else: "tools"}"
+  defp table_title("subagent", n), do: count(n, "subagent type")
+  defp table_title("mcp", n), do: count(n, "MCP server")
+  defp table_title(kind, n), do: count(n, kind)
 
   defp empty_text("skill"), do: "No installed skill and no skill run in this period."
   defp empty_text("mcp"), do: "No MCP call with a server name in this period."

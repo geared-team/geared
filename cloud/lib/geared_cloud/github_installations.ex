@@ -20,20 +20,35 @@ defmodule GearedCloud.GitHubInstallations do
     end
   end
 
-  defp lookup do
-    if org_id = Tenant.id() do
-      Tenant.run(nil, fn ->
-        query =
-          from o in active(org_id),
-            left_join: i in GitHubInstallation,
-            on: i.org_id == o.id,
-            select: {o.id, i}
+  def repository_task(%{installation_id: id}, page) do
+    org_id = Tenant.id()
 
-        case Repo.one(query, prefix: "public") do
-          {^org_id, row} -> row
-          nil -> :inactive
-        end
-      end)
+    fn ->
+      with %GitHubInstallation{installation_id: ^id} = row <- lookup(org_id),
+           {:ok, token} <- cached_token(row) do
+        GitHubApp.repositories(token, page)
+      else
+        _ -> :error
+      end
+    end
+  end
+
+  defp lookup do
+    if org_id = Tenant.id(), do: Tenant.run(nil, fn -> lookup(org_id) end)
+  end
+
+  defp lookup(nil), do: nil
+
+  defp lookup(org_id) do
+    query =
+      from o in active(org_id),
+        left_join: i in GitHubInstallation,
+        on: i.org_id == o.id,
+        select: {o.id, i}
+
+    case Repo.one(query, prefix: "public") do
+      {^org_id, row} -> row
+      nil -> :inactive
     end
   end
 

@@ -19,8 +19,6 @@ defmodule Geared.Fixtures do
 
   @doc "An OTLP/JSON logs body with one Claude Code model request, for the request id."
   def request_log(request) do
-    attr = fn k, v -> %{"key" => k, "value" => %{"stringValue" => v}} end
-
     %{
       "resourceLogs" => [
         %{
@@ -30,7 +28,7 @@ defmodule Geared.Fixtures do
                 %{
                   "timeUnixNano" => "#{System.os_time(:nanosecond)}",
                   "body" => %{"stringValue" => "claude_code.api_request"},
-                  "attributes" => [attr.("session.id", request), attr.("request_id", request)]
+                  "attributes" => [attr("session.id", request), attr("request_id", request)]
                 }
               ]
             }
@@ -38,6 +36,89 @@ defmodule Geared.Fixtures do
         }
       ]
     }
+  end
+
+  @doc "Stores one priced request per {session, email, cost} for the team in a single payload."
+  def sessions(team, rows, at \\ DateTime.add(DateTime.utc_now(), -3600)) do
+    records =
+      for {id, email, cost} <- rows do
+        %{
+          "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.api_request"},
+          "attributes" => [
+            attr("session.id", id),
+            attr("user.email", email),
+            attr("request_id", "r-#{id}"),
+            attr("cost_usd", "#{cost}")
+          ]
+        }
+      end
+
+    Geared.Ingest.ingest(
+      "logs",
+      %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]},
+      %{"team.name" => team}
+    )
+  end
+
+  def log(name, session, at, attrs) do
+    record = %{
+      "timeUnixNano" => "#{DateTime.to_unix(at, :nanosecond)}",
+      "body" => %{"stringValue" => name},
+      "attributes" => [attr("session.id", session) | Enum.map(attrs, fn {k, v} -> attr(k, v) end)]
+    }
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => [record]}]}]
+    })
+  end
+
+  # Tool results of one session: `{tool, success, error_type}` for each
+  # call. An MCP tool comes as Claude Code sends it with
+  # OTEL_LOG_TOOL_DETAILS=1.
+  def tool_session(id, team, email, calls) do
+    at = DateTime.add(DateTime.utc_now(), -3600)
+
+    records =
+      for {{tool, success, error_type}, i} <- Enum.with_index(calls) do
+        name =
+          case Geared.Analytics.Mcp.parse(tool) do
+            {server, name} ->
+              [
+                attr("tool_name", "mcp_tool"),
+                attr(
+                  "tool_parameters",
+                  JSON.encode!(%{"mcp_server_name" => server, "mcp_tool_name" => name})
+                )
+              ]
+
+            _ ->
+              [attr("tool_name", tool)]
+          end
+
+        error = if error_type, do: [attr("error_type", error_type)], else: []
+
+        %{
+          "timeUnixNano" => "#{DateTime.to_unix(DateTime.add(at, i), :nanosecond)}",
+          "body" => %{"stringValue" => "claude_code.tool_result"},
+          "attributes" =>
+            [
+              attr("session.id", id),
+              attr("user.email", email),
+              attr("tool_use_id", "#{id}-#{i}"),
+              attr("success", success)
+            ] ++ name ++ error
+        }
+      end
+
+    Geared.Ingest.ingest("logs", %{
+      "resourceLogs" => [
+        %{
+          "resource" => %{"attributes" => [attr("team.name", team)]},
+          "scopeLogs" => [%{"logRecords" => records}]
+        }
+      ]
+    })
   end
 
   @doc "Stores a pull request through `Geared.Outcomes.upsert/1` and returns it."
@@ -54,7 +135,7 @@ defmodule Geared.Fixtures do
 
   @week 7 * 86_400
 
-  defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
+  defp attr(k, v), do: %{"key" => to_string(k), "value" => %{"stringValue" => to_string(v)}}
   defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
 
   @doc """

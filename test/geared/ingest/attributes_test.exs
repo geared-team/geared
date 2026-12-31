@@ -59,7 +59,7 @@ defmodule Geared.Ingest.AttributesTest do
     end
 
     rows = Repo.all(Event) ++ Repo.all(MetricPoint)
-    assert length(rows) > 50
+    assert Enum.count_until(rows, 51) > 50
     row_keys = rows |> Enum.flat_map(&Map.keys(&1.attributes)) |> Enum.uniq()
     assert row_keys -- Attributes.keys() == []
     assert "host.name" in row_keys

@@ -220,6 +220,7 @@ defmodule GearedWeb.PeopleLive do
       numbers |> PeopleSections.sort(sort, dir) |> Table.slice(socket.assigns.table)
 
     stages = adoption.everyone.stages
+    person_teams = if teams?, do: Map.new(p.people, &{&1.person, &1.team})
 
     assign(socket,
       answer:
@@ -235,26 +236,20 @@ defmodule GearedWeb.PeopleLive do
       filter: filter,
       number_rows: number_rows,
       table: table,
-      p: p,
-      adoption: adoption,
       # Without teams, the by team tables have one row for everyone.
       habit_rows: if(teams?, do: adoption.teams, else: [adoption.everyone]),
       helpers: if(Accounts.users?(), do: Accounts.helpers(filters.teams)),
       timeline: timeline |> Task.await(:infinity) |> team_rows(filters, DateRange.query(range)),
       weeks: Enum.map(p.weekly, &elem(&1, 0)),
       weekly: Map.new(p.weekly, fn {w, n} -> {{w, "people"}, n} end),
-      person_teams: if(teams?, do: Map.new(p.people, &{&1.person, &1.team})),
-      merged:
-        merged
-        |> Task.await(:infinity)
-        |> laid(all_numbers, if(teams?, do: Map.new(p.people, &{&1.person, &1.team}))),
+      person_teams: person_teams,
+      merged: laid(Task.await(merged, :infinity), all_numbers, person_teams),
       team_colors: team_colors(socket.assigns.known_teams),
       week: Task.await(week, :infinity),
       max: %{
         "deliveries" => numbers |> Enum.map(& &1.deliveries) |> Enum.max(fn -> 0 end),
         "hours" => numbers |> Enum.map(& &1.human_hours) |> Enum.max(fn -> 0 end)
-      },
-      numbers: numbers
+      }
     )
   end
 
@@ -576,7 +571,7 @@ defmodule GearedWeb.PeopleLive do
           id="people-filter"
           class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-muted/50 p-3 text-sm"
         >
-          <span class="font-medium">{@filter.label}: {people_text(length(@filter.names))}</span>
+          <span class="font-medium">{@filter.label}: {people(length(@filter.names))}</span>
           <.link
             id="people-filter-clear"
             patch={path(Map.drop(@range.query, ~w(stage stage_team installed ran page)))}
@@ -587,7 +582,7 @@ defmodule GearedWeb.PeopleLive do
         </div>
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <Table.tools
-            :if={@numbers != []}
+            :if={@table.total > 0}
             for="person-numbers-table"
             export="people"
             range={@range}
@@ -608,9 +603,9 @@ defmodule GearedWeb.PeopleLive do
           href={&path(Map.merge(Map.delete(@range.query, "page"), %{"sort" => &1, "dir" => &2}))}
           range_query={DateRange.query(@range)}
         />
-        <.empty :if={@numbers == []} range={@range} />
+        <.empty :if={@table.total == 0} range={@range} />
         <Table.pager
-          :if={@numbers != []}
+          :if={@table.total > 0}
           id="person-numbers-pager"
           table={@table}
           range={@range}
@@ -659,9 +654,6 @@ defmodule GearedWeb.PeopleLive do
 
   defp names_note("not_started"),
     do: "No active day in the data. Access, setup or a tool Geared does not see can cause this."
-
-  defp people_text(1), do: "1 person"
-  defp people_text(n), do: "#{n} people"
 
   defp path(query), do: "/adoption?" <> URI.encode_query(query)
 

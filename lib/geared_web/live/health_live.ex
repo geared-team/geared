@@ -113,8 +113,9 @@ defmodule GearedWeb.HealthLive do
     do: "All sampled requests have a reported cost or a model price."
 
   defp pricing_text(%{missing: models}) do
-    names = Enum.join(Enum.take(models, 5), ", ")
-    suffix = if length(models) > 5, do: " and others", else: ""
+    {shown, rest} = Enum.split(models, 5)
+    names = Enum.join(shown, ", ")
+    suffix = if rest != [], do: " and others", else: ""
     "Missing prices for #{names}#{suffix}."
   end
 

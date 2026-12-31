@@ -76,7 +76,7 @@ defmodule Geared.Analytics.Context do
     |> Enum.map(fn t ->
       Map.merge(t, %{
         tokens: div(t.bytes, @bytes_per_token),
-        per_call: if(t.calls > 0, do: div(t.bytes, t.calls), else: 0),
+        per_call: div(t.bytes, t.calls),
         share: if(total > 0, do: t.bytes / total)
       })
     end)
@@ -93,24 +93,8 @@ defmodule Geared.Analytics.Context do
   nil when no load has one.
   """
   def skills(filters) do
-    rows =
-      Rollups.all(
-        "session_hour_tools",
-        filters,
-        """
-        SELECT session_id, skill, sum(calls) AS loads, sum(result_calls) AS result_calls,
-          sum(result_bytes) AS result_bytes
-        FROM rows WHERE tool = 'Skill' AND calls > 0 GROUP BY 1, 2
-        """
-      )
-
-    texts = rows |> Enum.map(& &1.session_id) |> Skills.session_text_bytes()
-
-    rows
-    |> Enum.map(fn r ->
-      result = if r.result_calls > 0, do: div(r.result_bytes, r.result_calls)
-      Map.put(r, :bytes, texts[{r.session_id, r.skill}] || Skills.result_text_bytes(result))
-    end)
+    filters
+    |> skill_loads()
     |> Enum.group_by(& &1.skill)
     |> Enum.map(fn {skill, group} ->
       sized = Enum.filter(group, & &1.bytes)
@@ -119,7 +103,7 @@ defmodule Geared.Analytics.Context do
       %{
         skill: skill,
         loads: Enum.sum_by(group, & &1.loads),
-        sessions: group |> Enum.uniq_by(& &1.session_id) |> length(),
+        sessions: length(group),
         tokens_per_load:
           if(loads > 0,
             do: div(div(Enum.sum_by(sized, &(&1.loads * &1.bytes)), loads), @bytes_per_token)
@@ -140,25 +124,33 @@ defmodule Geared.Analytics.Context do
   end
 
   def skill_sizes(filters) do
-    rows =
-      Rollups.all("session_hour_tools", filters, """
-      SELECT session_id, skill, sum(calls) AS calls, sum(result_calls) AS results, sum(result_bytes) AS bytes
-      FROM rows WHERE tool = 'Skill' AND calls > 0 GROUP BY session_id, skill
-      """)
-
-    texts = Skills.session_text_bytes(Enum.map(rows, & &1.session_id))
-
-    for r <- rows do
-      result = if r.results > 0, do: div(r.bytes, r.results)
-      bytes = texts[{r.session_id, r.skill}] || Skills.result_text_bytes(result)
-      name = Geared.Ingest.Normalize.skill_name(r.skill)
-
+    for r <- skill_loads(filters) do
       %{
-        name: name,
-        calls: r.calls,
-        sized: if(bytes, do: r.calls, else: 0),
-        bytes: (bytes || 0) * r.calls
+        name: Geared.Ingest.Normalize.skill_name(r.skill),
+        calls: r.loads,
+        sized: if(r.bytes, do: r.loads, else: 0),
+        bytes: (r.bytes || 0) * r.loads
       }
     end
+  end
+
+  defp skill_loads(filters) do
+    rows =
+      Rollups.all(
+        "session_hour_tools",
+        filters,
+        """
+        SELECT session_id, skill, sum(calls) AS loads, sum(result_calls) AS result_calls,
+          sum(result_bytes) AS result_bytes
+        FROM rows WHERE tool = 'Skill' AND calls > 0 GROUP BY 1, 2
+        """
+      )
+
+    texts = rows |> Enum.map(& &1.session_id) |> Skills.session_text_bytes()
+
+    Enum.map(rows, fn r ->
+      result = if r.result_calls > 0, do: div(r.result_bytes, r.result_calls)
+      Map.put(r, :bytes, texts[{r.session_id, r.skill}] || Skills.result_text_bytes(result))
+    end)
   end
 end

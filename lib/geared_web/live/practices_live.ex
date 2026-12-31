@@ -48,11 +48,18 @@ defmodule GearedWeb.PracticesLive do
         synced: fn -> GearedWeb.Freshness.pull_requests() end
       })
 
-    plan = Enum.find(data.comparison, &(&1.key == :plan))
-    mode_gap? = plan.known == 0
+    mode_gap? = Enum.find(data.comparison, &(&1.key == :plan)).known == 0
+    findings = findings(data.comparison)
 
     socket
-    |> assign(comparison: data.comparison, synced: data.synced)
+    |> assign(
+      comparison: data.comparison,
+      synced: data.synced,
+      mode_gap?: mode_gap?,
+      findings: findings,
+      answer: answer(data.comparison, findings),
+      evidence: evidence(findings)
+    )
     # The gap line loads after the cards, so it does not hold the page.
     |> assign_async(
       :mode_gap,
@@ -74,20 +81,18 @@ defmodule GearedWeb.PracticesLive do
   @doc """
   The clearest comparison, with its evidence in `how_sure/1`.
   """
-  def answer(rows) do
-    case findings(rows) do
-      [first | _] ->
-        first.text
+  def answer(rows), do: answer(rows, findings(rows))
 
-      [] ->
-        case Enum.count(rows, &(&1.gate == :ok)) do
-          0 ->
-            "Too few sessions to compare practices."
+  defp answer(_rows, [first | _]), do: first.text
 
-          n ->
-            "No clear difference yet. " <>
-              "#{n} of #{length(rows)} #{if n == 1, do: "has", else: "have"} enough sessions."
-        end
+  defp answer(rows, []) do
+    case Enum.count(rows, &(&1.gate == :ok)) do
+      0 ->
+        "Too few sessions to compare practices."
+
+      n ->
+        "No clear difference yet. " <>
+          "#{n} of #{length(rows)} #{if n == 1, do: "has", else: "have"} enough sessions."
     end
   end
 
@@ -95,12 +100,14 @@ defmodule GearedWeb.PracticesLive do
   The words behind "How sure is this?" under the answer: the 95% interval
   of the clearest difference, and the rule for a clear difference.
   """
-  def how_sure(rows) do
+  def how_sure(rows), do: evidence(findings(rows))
+
+  defp evidence(findings) do
     rule =
       "Each group needs #{SessionDrivers.min_sessions()} sessions and #{SessionDrivers.min_deliveries()} merged PRs. " <>
         "The 95% interval must exclude zero."
 
-    case findings(rows) do
+    case findings do
       [%{row: row, metric: metric, effect: effect} | _] ->
         base = Metrics.get(metric).count
 
@@ -231,12 +238,6 @@ defmodule GearedWeb.PracticesLive do
   def render(%{loaded: false} = assigns), do: Layouts.loading(assigns)
 
   def render(assigns) do
-    assigns =
-      assign(assigns,
-        answer: answer(assigns.comparison),
-        findings: findings(assigns.comparison)
-      )
-
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
@@ -254,7 +255,7 @@ defmodule GearedWeb.PracticesLive do
           {@answer}
         </p>
         <.how id="how-sure" summary="How sure is this?" class="">
-          <p :for={line <- how_sure(@comparison)}>{line}</p>
+          <p :for={line <- @evidence}>{line}</p>
         </.how>
         <div
           id="freshness"
@@ -288,7 +289,7 @@ defmodule GearedWeb.PracticesLive do
         </div>
         <.differences id="differences" rows={@comparison} metric={@metric} />
         <GearedWeb.HealthLive.gap
-          :if={Enum.find(@comparison, &(&1.key == :plan)).known == 0}
+          :if={@mode_gap?}
           id="sessions-mode-gap"
           signal={:permission_mode}
           gap={@mode_gap.result}

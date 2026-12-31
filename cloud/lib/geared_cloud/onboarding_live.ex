@@ -12,18 +12,20 @@ defmodule GearedCloud.OnboardingLive do
         Phoenix.PubSub.subscribe(Geared.PubSub, Activity.topic())
       end
 
-      {:ok,
-       socket
-       |> stream(:repos, [])
-       |> assign(retry: nil, seen: Activity.last_seen(), quota: IngestQuota.current())
-       |> progress()
-       |> repositories(1)}
+      {:ok, socket |> stream(:repos, []) |> assign(retry: nil) |> refresh()}
     else
       {:ok, redirect(socket, to: ~p"/setup")}
     end
   end
 
   defp schedule_quota_refresh, do: Process.send_after(self(), :refresh_quota, 5_000)
+
+  defp refresh(socket) do
+    socket
+    |> assign(seen: Activity.last_seen(), quota: IngestQuota.current())
+    |> progress()
+    |> repositories(1)
+  end
 
   defp progress(socket) do
     assign(socket,
@@ -42,11 +44,7 @@ defmodule GearedCloud.OnboardingLive do
       |> assign(app: app, page: page, total: nil, failed?: false)
 
     if app do
-      start_async(
-        socket,
-        :repositories,
-        fn -> Onboarding.repositories(app, page) end
-      )
+      start_async(socket, :repositories, GitHubInstallations.repository_task(app, page))
     else
       socket
     end
@@ -115,13 +113,7 @@ defmodule GearedCloud.OnboardingLive do
     end
   end
 
-  def handle_event("refresh", _, socket),
-    do:
-      {:noreply,
-       socket
-       |> assign(quota: IngestQuota.current(), seen: Activity.last_seen())
-       |> progress()
-       |> repositories(1)}
+  def handle_event("refresh", _, socket), do: {:noreply, refresh(socket)}
 
   def handle_event("next", _, %{assigns: %{total: total, page: page}} = socket)
       when is_integer(total) and page * 20 < total,

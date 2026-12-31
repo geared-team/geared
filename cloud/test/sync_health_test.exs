@@ -2,15 +2,9 @@ defmodule GearedCloud.SyncHealthTest do
   use GearedWeb.ConnCase, async: false
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
+  import GearedCloud.Fixtures, only: [organization: 2]
   alias Geared.{Accounts.User, Integrations, Outcomes, Repo, Tenant}
-  alias GearedCloud.{Membership, Organization, Organizations, SyncHealth}
-
-  defp organization(owner, name) do
-    {:ok, request} = GearedCloud.request(%{email: owner.email, organization: name}, owner)
-    :ok = GearedCloud.decide(request.id, "approved", owner)
-    {:ok, slug} = Organizations.reserve(request)
-    Repo.get_by!(Organization, slug: slug)
-  end
+  alias GearedCloud.{Membership, SyncHealth}
 
   setup do
     owner = user_fixture()

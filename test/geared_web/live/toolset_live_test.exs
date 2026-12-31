@@ -3,6 +3,7 @@ defmodule GearedWeb.ToolsetLiveTest do
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
+  import Geared.Fixtures, only: [tool_session: 4]
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => to_string(v)}}
 
@@ -15,47 +16,6 @@ defmodule GearedWeb.ToolsetLiveTest do
         }
       ]
     })
-  end
-
-  # Tool results of one session: `{tool, success, error_type}` for each
-  # call. An MCP tool comes as Claude Code sends it with
-  # OTEL_LOG_TOOL_DETAILS=1.
-  defp tool_session(id, email, calls) do
-    at = DateTime.add(DateTime.utc_now(), -3600)
-
-    records =
-      for {{tool, success, error_type}, i} <- Enum.with_index(calls) do
-        name =
-          case Geared.Analytics.Mcp.parse(tool) do
-            {server, name} ->
-              [
-                attr("tool_name", "mcp_tool"),
-                attr(
-                  "tool_parameters",
-                  JSON.encode!(%{"mcp_server_name" => server, "mcp_tool_name" => name})
-                )
-              ]
-
-            _ ->
-              [attr("tool_name", tool)]
-          end
-
-        error = if error_type, do: [attr("error_type", error_type)], else: []
-
-        %{
-          "timeUnixNano" => "#{DateTime.to_unix(DateTime.add(at, i), :nanosecond)}",
-          "body" => %{"stringValue" => "claude_code.tool_result"},
-          "attributes" =>
-            [
-              attr("session.id", id),
-              attr("user.email", email),
-              attr("tool_use_id", "#{id}-#{i}"),
-              attr("success", success)
-            ] ++ name ++ error
-        }
-      end
-
-    ingest("web", records)
   end
 
   # A Claude Code session of `email` in team design that lists `installed`
@@ -123,14 +83,14 @@ defmodule GearedWeb.ToolsetLiveTest do
 
   test "the answer names the tool with the most failures, and its count opens the same failures",
        %{conn: conn} do
-    tool_session("b1", "ana@acme.com", [
+    tool_session("b1", "web", "ana@acme.com", [
       {"Bash", false, "ShellError"},
       {"Bash", false, nil},
       {"Bash", true, nil},
       {"Read", false, "FileError"}
     ])
 
-    tool_session("b2", "bo@acme.com", [{"Bash", false, "ShellError"}, {"Read", true, nil}])
+    tool_session("b2", "web", "bo@acme.com", [{"Bash", false, "ShellError"}, {"Read", true, nil}])
 
     {:ok, view, _html} = live(conn, ~p"/toolset")
 
@@ -215,7 +175,7 @@ defmodule GearedWeb.ToolsetLiveTest do
 
   test "each tab shows only the findings of its kind", %{conn: conn} do
     calls = for i <- 1..20, do: {"Bash", i > 5, if(i <= 5, do: "ShellError")}
-    tool_session("f1", "ana@acme.com", calls ++ [{"mcp__github__get_issue", true, nil}])
+    tool_session("f1", "web", "ana@acme.com", calls ++ [{"mcp__github__get_issue", true, nil}])
 
     Geared.Ingest.hook(
       %{
@@ -252,7 +212,7 @@ defmodule GearedWeb.ToolsetLiveTest do
   end
 
   test "an installed MCP server without a use shows Not used", %{conn: conn} do
-    tool_session("n1", "ana@acme.com", [{"mcp__github__get_issue", true, nil}])
+    tool_session("n1", "web", "ana@acme.com", [{"mcp__github__get_issue", true, nil}])
 
     Geared.Ingest.hook(
       %{
@@ -369,7 +329,7 @@ defmodule GearedWeb.ToolsetLiveTest do
   end
 
   test "the kind switch changes the charts and the table in place", %{conn: conn} do
-    tool_session("k1", "ana@acme.com", [{"Bash", false, nil}])
+    tool_session("k1", "web", "ana@acme.com", [{"Bash", false, nil}])
     skill_session("k2", "wren@acme.com", ["review"], ["review"])
 
     {:ok, view, _html} = live(conn, ~p"/toolset?sort=failures")
@@ -389,7 +349,7 @@ defmodule GearedWeb.ToolsetLiveTest do
   end
 
   test "the MCP servers without MCP calls name the missing tool details", %{conn: conn} do
-    tool_session("e1", "ana@acme.com", [{"Bash", true, nil}])
+    tool_session("e1", "web", "ana@acme.com", [{"Bash", true, nil}])
 
     {:ok, view, _html} = live(conn, ~p"/toolset?kind=mcp&range=all")
     assert has_element?(view, "#toolset", "No MCP call with a server name")
@@ -421,14 +381,14 @@ defmodule GearedWeb.ToolsetLiveTest do
   end
 
   test "the MCP servers and tools link each count to its rows", %{conn: conn} do
-    tool_session("m1", "ana@acme.com", [
+    tool_session("m1", "web", "ana@acme.com", [
       {"mcp__github__get_issue", true, nil},
       {"mcp__github__get_issue", false, "McpError"},
       {"mcp__github__create_pr", true, nil},
       {"mcp_tool", true, nil}
     ])
 
-    tool_session("m2", "bo@acme.com", [{"mcp__grafana__query", true, nil}])
+    tool_session("m2", "web", "bo@acme.com", [{"mcp__grafana__query", true, nil}])
 
     {:ok, view, _html} = live(conn, ~p"/toolset?kind=mcp")
 
@@ -462,7 +422,7 @@ defmodule GearedWeb.ToolsetLiveTest do
     conn = get(conn, ~p"/export/toolset?kind=tool")
     [header | rows] = conn |> response(200) |> String.split("\r\n", trim: true)
     assert header =~ "Tool,MCP server,Tool calls,Failures"
-    assert length(rows) == 3
+    assert [_, _, _] = rows
   end
 
   test "the skill loads show the loads, sessions and tokens per load of the context data",
@@ -564,7 +524,7 @@ defmodule GearedWeb.ToolsetLiveTest do
     end
 
     test "the answer follows the tab", %{conn: conn} do
-      tool_session("t1", "wren@acme.com", [{"WebFetch", false, nil}, {"Read", true, nil}])
+      tool_session("t1", "web", "wren@acme.com", [{"WebFetch", false, nil}, {"Read", true, nil}])
 
       {:ok, view, _} = live(conn, ~p"/toolset")
       assert has_element?(view, "#answer-text", "WebFetch had the most failures")

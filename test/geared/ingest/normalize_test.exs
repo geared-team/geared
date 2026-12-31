@@ -12,7 +12,7 @@ defmodule Geared.Ingest.NormalizeTest do
   test "Codex input tokens exclude cached tokens, like Claude Code" do
     requests = "codex_logs" |> events() |> kind("request")
 
-    assert length(requests) == 3
+    assert [_, _, _] = requests
     assert Enum.all?(requests, &(&1.agent == "codex"))
     assert Enum.all?(requests, &(&1.session_id == "00000000-0000-4000-8000-000000000002"))
     assert sum(requests, "cache_read_tokens") == 20_224

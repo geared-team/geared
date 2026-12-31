@@ -299,11 +299,11 @@ defmodule GearedWeb.DashboardLive do
     %{rows: rows, footer: [unassigned, total], coverage: allocation.coverage, total: c.total}
   end
 
-  defp row("person", {person, spend}, total, range, _access),
+  defp row("person", {person, spend}, total, range, access),
     do: %{
       name: person,
       id: slug(person),
-      href: ~p"/people/#{person}?#{DateRange.query(range)}",
+      href: Filters.path(range, access, ~p"/people/#{person}"),
       spend: spend,
       share: fraction(spend, total)
     }
@@ -642,7 +642,10 @@ defmodule GearedWeb.DashboardLive do
             </p>
           </.async_result>
           <p :if={@markers != []} id="markers-note" class="mt-3 text-xs text-muted-foreground">
-            Vertical lines mark <.link navigate={~p"/changes"} class="underline hover:text-foreground">changes</.link>.
+            Vertical lines mark <.link
+              navigate={Filters.path(@range, @access, ~p"/changes")}
+              class="underline hover:text-foreground"
+            >changes</.link>.
           </p>
           <GearedWeb.HealthLive.gap
             id="cursor-cost-gap"
@@ -662,19 +665,9 @@ defmodule GearedWeb.DashboardLive do
 
       <GearedWeb.ChartLinks.explore section={:spend} range={@range} access={@access} split={@split} />
 
-      <.async_result :let={findings} assign={@findings}>
-        <:loading>
-          <.card id="trim" title="What to change">
-            <p class="py-6 text-center text-sm text-muted-foreground">Loading the findings...</p>
-          </.card>
-        </:loading>
-        <:failed>
-          <.card id="trim" title="What to change">
-            <p>Geared could not load the findings.</p>
-          </.card>
-        </:failed>
-        <Leverage.trim here={@range.path} findings={findings} title="What to change" />
-      </.async_result>
+      <Leverage.async_findings :let={findings} findings={@findings}>
+        <Leverage.trim here={@range.path} findings={findings} />
+      </Leverage.async_findings>
 
       <.card
         id="spend-breakdown"
@@ -717,7 +710,7 @@ defmodule GearedWeb.DashboardLive do
           <:loading><.loading_card /></:loading>
           <p :if={is_nil(b)} id="spend-hidden" class="text-sm text-muted-foreground">
             Only admins and leads see the token cost of each person. Your own token cost is on <.link
-              navigate={~p"/people/#{@current_scope.user.email}"}
+              navigate={Filters.path(@range, @access, ~p"/people/#{@current_scope.user.email}")}
               class="underline"
             >
               your page

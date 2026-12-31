@@ -73,8 +73,8 @@ defmodule GearedWeb.Charts do
 
     columns =
       assigns.buckets
-      |> Enum.with_index()
-      |> Enum.map(fn {bucket, i} ->
+      |> Enum.zip(totals)
+      |> Enum.with_index(fn {bucket, total}, i ->
         x = @left + i * slot + (slot - bar) / 2
         segments = segments(bucket, assigns.series, assigns.values, max, plot_h)
         marks = for {^bucket, title} <- assigns.markers, do: title
@@ -86,7 +86,7 @@ defmodule GearedWeb.Charts do
           slot_x: @left + i * slot,
           segments: segments,
           marks: marks,
-          total: Enum.at(totals, i)
+          total: total
         }
       end)
 
@@ -262,16 +262,14 @@ defmodule GearedWeb.Charts do
 
     totals =
       Map.new(assigns.buckets, fn b ->
-        {b, assigns.rows |> Enum.map(&Map.get(&1.counts, b, 0)) |> Enum.sum()}
+        {b, Enum.sum_by(assigns.rows, &Map.get(&1.counts, b, 0))}
       end)
 
     {max_total, ticks} = scale(Enum.max([0 | Map.values(totals)]), true)
     peak = assigns.rows |> Enum.flat_map(&Map.values(&1.counts)) |> Enum.max(fn -> 1 end)
 
     columns =
-      assigns.buckets
-      |> Enum.with_index()
-      |> Enum.map(fn {b, i} ->
+      Enum.with_index(assigns.buckets, fn b, i ->
         x = gutter + i * slot
         marks = for {^b, title} <- assigns.markers, do: title
         h = totals[b] / max_total * sum_h
@@ -279,9 +277,7 @@ defmodule GearedWeb.Charts do
       end)
 
     rows =
-      assigns.rows
-      |> Enum.with_index()
-      |> Enum.map(fn {row, i} ->
+      Enum.with_index(assigns.rows, fn row, i ->
         dots =
           for col <- columns, c = Map.get(row.counts, col.bucket, 0), c > 0 do
             %{cx: col.cx, r: max(1.5, max_r * :math.sqrt(c / peak)), count: c, bucket: col.bucket}

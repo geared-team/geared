@@ -102,17 +102,7 @@ defmodule Geared.Analytics.Practices do
   end
 
   @doc "The median of a list of numbers, nil for an empty list."
-  def median([]), do: nil
-
-  def median(values) do
-    sorted = Enum.sort(values)
-    n = length(sorted)
-    mid = div(n, 2)
-
-    if rem(n, 2) == 1,
-      do: Enum.at(sorted, mid),
-      else: (Enum.at(sorted, mid - 1) + Enum.at(sorted, mid)) / 2
-  end
+  defdelegate median(values), to: Geared.Analytics.Stats
 
   # For each person: `base`, the set of base sessions, and for
   # each practice `{known, flagged}`, the sets of sessions with the signal

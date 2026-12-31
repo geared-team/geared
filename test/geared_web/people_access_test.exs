@@ -407,8 +407,8 @@ defmodule GearedWeb.PeopleAccessTest do
     # fell from $6 to $3, but from one delivery, so its change is within
     # noise and its value has the low confidence label.
     text = LazyHTML.text(row)
-    assert length(String.split(text, "↓ 50%")) == 3
-    assert length(String.split(text, "↓ 50%, within noise")) == 2
+    assert Enum.count(:binary.matches(text, "↓ 50%")) == 2
+    assert [_] = :binary.matches(text, "↓ 50%, within noise")
     assert text =~ "Low confidence: 1 change"
     refute text =~ "better"
   end

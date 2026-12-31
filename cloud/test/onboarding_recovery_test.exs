@@ -1,16 +1,10 @@
 defmodule GearedCloud.OnboardingRecoveryTest do
   use GearedWeb.ConnCase, async: false
   import Geared.AccountsFixtures
+  import GearedCloud.Fixtures, only: [organization: 2]
   import Phoenix.LiveViewTest
   alias Geared.{Accounts.User, Integrations, Operations, Outcomes, Repo, Tenant}
-  alias GearedCloud.{GitHubInstallation, Organization, Organizations, SyncHealth}
-
-  defp organization(owner, name) do
-    {:ok, request} = GearedCloud.request(%{email: owner.email, organization: name}, owner)
-    :ok = GearedCloud.decide(request.id, "approved", owner)
-    {:ok, slug} = Organizations.reserve(request)
-    Repo.get_by!(Organization, slug: slug)
-  end
+  alias GearedCloud.{GitHubInstallation, SyncHealth}
 
   setup %{conn: conn} do
     owner = user_fixture()

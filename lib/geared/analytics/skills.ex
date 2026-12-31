@@ -373,7 +373,7 @@ defmodule Geared.Analytics.Skills do
     description counts whole. It is nil when no session with the skill
     sent a size.
 
-  Tokens are bytes divided by #{Context.bytes_per_token()}. `spend` (load
+  The token estimate uses `Geared.Analytics.Context.bytes_per_token/0`. `spend` (load
   and carry) is nil when the skill has runs and none of them has a size. `sized` is the
   number of runs with a size, and `tokens` their median tokens. `per_load`
   is the whole cost divided by the runs.

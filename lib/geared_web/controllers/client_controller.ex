@@ -68,14 +68,9 @@ defmodule GearedWeb.ClientController do
   end
 
   def install(conn, _params) do
-    url =
-      conn
-      |> request_url()
-      |> URI.parse()
-      |> server_url()
-      |> String.trim_trailing("/")
-
-    download = download_url(URI.parse(request_url(conn)))
+    uri = URI.parse(request_url(conn))
+    url = String.trim_trailing(server_url(uri), "/")
+    download = download_url(uri)
 
     case latest() do
       nil ->

@@ -88,6 +88,10 @@ defmodule Geared.Activity.SessionFacts do
   @facts ~w(agent team otel_team otel_person first_at headless person root thread_type acted hooked committed delivered plan)
   @flags ~w(headless acted hooked committed delivered)
 
+  defp aggregate_columns do
+    Enum.map_join(@facts, ", ", &"#{combine(&1)}(#{&1}) AS #{&1}")
+  end
+
   defp combine("first_at"), do: "min"
   defp combine(f) when f in @flags, do: "bool_or"
   defp combine(_f), do: "max"
@@ -101,7 +105,7 @@ defmodule Geared.Activity.SessionFacts do
   """
   def merged_sql(ids) do
     """
-    SELECT session_id, #{Enum.map_join(@facts, ", ", &"#{combine(&1)}(#{&1}) AS #{&1}")}
+    SELECT session_id, #{aggregate_columns()}
     FROM session_facts WHERE session_id IN (#{ids})
     GROUP BY session_id
     """
@@ -114,7 +118,7 @@ defmodule Geared.Activity.SessionFacts do
 
     """
     WITH n AS (
-      SELECT session_id, #{Enum.map_join(@facts, ", ", &"#{combine(&1)}(#{&1}) AS #{&1}")}
+      SELECT session_id, #{aggregate_columns()}
       FROM (
         SELECT session_id, agent, attributes->>'team.name' AS team,
           CASE WHEN source = 'otel' THEN attributes->>'team.name' END AS otel_team,

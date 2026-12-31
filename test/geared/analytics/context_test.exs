@@ -1,32 +1,9 @@
 defmodule Geared.Analytics.ContextTest do
   use Geared.DataCase, async: true
 
+  import Geared.Fixtures, only: [log: 4]
+
   alias Geared.{Analytics, Ingest}
-
-  defp attr(k, v), do: %{"key" => to_string(k), "value" => %{"stringValue" => to_string(v)}}
-  defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
-
-  defp log(name, session, at, attrs) do
-    Ingest.ingest("logs", %{
-      "resourceLogs" => [
-        %{
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => nanos(at),
-                  "body" => %{"stringValue" => name},
-                  "attributes" => [
-                    attr("session.id", session) | Enum.map(attrs, fn {k, v} -> attr(k, v) end)
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    })
-  end
 
   defp hook(agent, session, body, at) do
     Ingest.hook(Map.merge(%{"session_id" => session}, body), %{

@@ -65,10 +65,9 @@ defmodule Geared.Outcomes.Signals do
   end
 
   defp quick?(approved, commit_times) do
-    case commit_times |> Enum.filter(&(&1 && DateTime.compare(&1, approved) != :gt)) do
-      [] -> false
-      times -> DateTime.diff(approved, Enum.max(times, DateTime)) <= @stamp_seconds
-    end
+    Enum.any?(commit_times, fn time ->
+      time && DateTime.diff(approved, time) in 0..@stamp_seconds
+    end)
   end
 
   @tracker ~r/\b([A-Z][A-Z0-9]+)-(\d+)\b/

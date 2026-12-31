@@ -53,6 +53,12 @@ defmodule GearedWeb.AdminLive do
   defp owner(%{team: %{name: name}}), do: "Team #{name}"
   defp owner(_token), do: "Whole org"
 
+  defp team_options(teams, memberships) do
+    joined = MapSet.new(memberships, & &1.id)
+    available = for t <- teams, not MapSet.member?(joined, t.id), do: {t.name, t.id}
+    [{"Add to a team", ""} | available]
+  end
+
   defp token_form,
     do: to_form(%{"team_id" => "", "name" => "OpenTelemetry", "agents" => "both"}, as: :token)
 
@@ -339,14 +345,7 @@ defmodule GearedWeb.AdminLive do
                       name="row[team_id]"
                       id={"member-select-#{user.id}"}
                       value=""
-                      options={
-                        [{"Add to a team", ""}] ++
-                          for(
-                            t <- @teams,
-                            t.id not in Enum.map(user.teams, & &1.id),
-                            do: {t.name, t.id}
-                          )
-                      }
+                      options={team_options(@teams, user.teams)}
                     />
                   </.form>
                 </td>
@@ -547,42 +546,9 @@ defmodule GearedWeb.AdminLive do
 
       <.card :if={@live_action == :rollout and @tokens != []} id="ingest-tokens" title="Ingest tokens">
         <div class="mt-4 overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
-              <tr>
-                <.th>Name</.th>
-                <.th>For</.th>
-                <.th>Made</.th>
-                <.th>Last used</.th>
-                <.th>Status</.th>
-                <.th></.th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr :for={t <- @tokens} id={"token-#{t.id}"} class="border-t border-border">
-                <td class="py-2.5 pr-4">{t.name}</td>
-                <td class="py-2.5 pr-4 text-xs">{owner(t)}</td>
-                <td class="py-2.5 pr-4 text-xs text-muted-foreground">
-                  {Calendar.strftime(t.inserted_at, "%Y-%m-%d")}
-                </td>
-                <td class="py-2.5 pr-4 text-xs text-muted-foreground">{last_used(t)}</td>
-                <td class="py-2.5 pr-4 text-xs">
-                  {if t.revoked_at, do: "revoked", else: "active"}
-                </td>
-                <td class="py-2 text-right">
-                  <.button
-                    :if={is_nil(t.revoked_at)}
-                    variant="ghost"
-                    phx-click="revoke_token"
-                    phx-value-id={t.id}
-                    data-confirm={"Revoke #{t.name}? Agents that use it stop sending data."}
-                  >
-                    Revoke
-                  </.button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <GearedWeb.TokenTable.table tokens={@tokens} revoke="revoke_token">
+            <:owner :let={token}>{owner(token)}</:owner>
+          </GearedWeb.TokenTable.table>
         </div>
       </.card>
 

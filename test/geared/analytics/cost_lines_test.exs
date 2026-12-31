@@ -91,8 +91,7 @@ defmodule Geared.Analytics.CostLinesTest do
       end
     end
 
-    repos = CostLines.by_month(filters, "repo").rows
-    [m2, m1] = CostLines.by_month(filters, "repo").months
+    %{rows: repos, months: [m2, m1]} = CostLines.by_month(filters, "repo")
 
     assert %{name: "acme/api", costs: %{^m2 => a2, ^m1 => a1}} =
              Enum.find(repos, &(&1.name == "acme/api"))

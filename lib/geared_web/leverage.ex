@@ -66,6 +66,30 @@ defmodule GearedWeb.Leverage do
     URI.to_string(%{uri | query: URI.encode_query(query)})
   end
 
+  attr :findings, :map, required: true
+  slot :fallback
+  slot :inner_block, required: true
+
+  def async_findings(assigns) do
+    ~H"""
+    <.async_result :let={findings} assign={@findings}>
+      <:loading>
+        <.card id="trim" title="What to change">
+          <p class="py-6 text-center text-sm text-muted-foreground">Loading the findings...</p>
+          {render_slot(@fallback)}
+        </.card>
+      </:loading>
+      <:failed>
+        <.card id="trim" title="What to change">
+          <p>Geared could not load the findings.</p>
+          {render_slot(@fallback)}
+        </.card>
+      </:failed>
+      {render_slot(@inner_block, findings)}
+    </.async_result>
+    """
+  end
+
   @doc "The trim findings: what to change, with links to the data."
   attr :findings, :list, required: true
   attr :compact, :boolean, default: false

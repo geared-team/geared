@@ -40,7 +40,7 @@ Restart the agent. Send a prompt in a new session. Refresh **Data health** and c
 
 OpenTelemetry alone is enough to see a Claude Code session on the overview. A test from empty volumes with a captured Claude Code session (OpenTelemetry only, 3 prompts over 11 minutes) showed:
 
-- On the overview: 1 interactive session, its spend, 3 prompts, the share of short prompts, the time that the agent waited for a person (median 6 min), 0.2 human hours and the work type of the session.
+- On the overview: 1 interactive session, its token cost, 3 prompts, the share of short prompts, the time that the agent waited for a person (median 6 min), 0.2 human hours and the work type of the session.
 - On the session page: the duration, the cost, the requests, the tokens and a timeline of prompts and model requests.
 - Leverage and Cost per change had no numbers, because Geared knew no commit and no pull request of the session.
 
@@ -234,4 +234,4 @@ The [Linux ARM64 rehearsal](first-session-arm64.md) and [emulated Linux AMD64 re
 
 On macOS ARM64, the published CLI 0.6.4 configured Claude Code and Codex in an isolated home. A local receiver accepted a synthetic hook for each of the five agents. The CLI reported an oversized event and delivered the next valid hook.
 
-A hook can confirm a session before the agent sends usage. In Spend, **Not priced** means that no request in the selection has a price. The chart leaves the corresponding CSV cell empty. A reported cost of $0.00 is a known price.
+A hook can confirm a session before the agent sends usage. On the Token cost page, **Not priced** means that no request in the selection has a price. The chart leaves the corresponding CSV cell empty. A reported cost of $0.00 is a known price.

@@ -7,7 +7,7 @@ defmodule Geared.Accounts do
   """
 
   import Ecto.Query, warn: false
-  import Geared.Analytics.Query, only: [person_sql: 1]
+  import Geared.Analytics.Fragments, only: [person_sql: 1]
   alias Geared.{Instance, Repo}
   alias Geared.Activity.{Event, SessionFacts}
 

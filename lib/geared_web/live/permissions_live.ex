@@ -149,19 +149,9 @@ defmodule GearedWeb.PermissionsLive do
         </.card>
       </div>
 
-      <.async_result :let={findings} assign={@findings}>
-        <:loading>
-          <.card id="trim" title="What to change">
-            <p class="py-6 text-center text-sm text-muted-foreground">Loading the findings...</p>
-          </.card>
-        </:loading>
-        <:failed>
-          <.card id="trim" title="What to change">
-            <p>Geared could not load the findings.</p>
-          </.card>
-        </:failed>
-        <Leverage.trim here={@range.path} findings={findings} title="What to change" />
-      </.async_result>
+      <Leverage.async_findings :let={findings} findings={@findings}>
+        <Leverage.trim here={@range.path} findings={findings} />
+      </Leverage.async_findings>
 
       <.card id="permission-table" title="Decisions by command">
         <div :if={@table.total > 0} class="mb-3">

@@ -25,19 +25,20 @@ defmodule GearedWeb.PeopleViz do
     points = assigns.points
     values = for {_, v, _} <- points, v != nil, do: v
     {max, ticks} = GearedWeb.Charts.scale(Enum.max([0 | values]) * 1.1)
-    n = max(length(points) - 1, 1)
+    indexed = Enum.with_index(points)
+    last_index = length(points) - 1
+    n = max(last_index, 1)
     sx = fn i -> l + i * (w - l - r) / n end
     sy = fn v -> h - b - v / max * (h - t - b) end
 
     dots =
-      for {{until, v, small}, i} <- Enum.with_index(points), v != nil do
+      for {{until, v, small}, i} <- indexed, v != nil do
         %{x: sx.(i), y: sy.(v), small: small, until: until, value: v}
       end
 
     # A week without a value breaks the line.
     paths =
-      points
-      |> Enum.with_index()
+      indexed
       |> Enum.chunk_by(fn {{_, v, _}, _} -> is_nil(v) end)
       |> Enum.reject(fn [{{_, v, _}, _} | _] -> is_nil(v) end)
       |> Enum.map(fn chunk ->
@@ -57,8 +58,8 @@ defmodule GearedWeb.PeopleViz do
         yticks: Enum.map(ticks, &{&1, sy.(&1)}),
         xlabels:
           for(
-            {{until, _, _}, i} <- Enum.with_index(points),
-            rem(length(points) - 1 - i, 2) == 0,
+            {{until, _, _}, i} <- indexed,
+            rem(last_index - i, 2) == 0,
             do: {Calendar.strftime(until, "%b %-d"), sx.(i)}
           )
       )
@@ -158,13 +159,15 @@ defmodule GearedWeb.PeopleViz do
       Enum.map(buckets, fn bk -> Enum.sum_by(series, fn {k, _, _} -> value.(bk, k) end) end)
 
     {max, ticks} = GearedWeb.Charts.scale(Enum.max([0 | totals]))
-    n = max(length(buckets) - 1, 1)
+    count = length(buckets)
+    n = max(count - 1, 1)
+    label_every = max(1, ceil(count / 6))
     sx = fn i -> l + i * (w - l - r) / n end
     sy = fn v -> h - b - v / max * (h - t - b) end
     indexed = Enum.with_index(buckets)
 
     {layers, _} =
-      Enum.map_reduce(series, Map.new(buckets, &{&1, 0}), fn {key, label, color}, base ->
+      Enum.map_reduce(series, Map.new(buckets, &{&1, 0}), fn {key, _, color}, base ->
         top = Map.new(buckets, &{&1, base[&1] + value.(&1, key)})
         upper = Enum.map(indexed, fn {bk, i} -> "#{sx.(i)},#{sy.(top[bk])}" end)
 
@@ -172,15 +175,14 @@ defmodule GearedWeb.PeopleViz do
           indexed |> Enum.reverse() |> Enum.map(fn {bk, i} -> "#{sx.(i)},#{sy.(base[bk])}" end)
 
         {%{
-           key: key,
-           label: label,
            color: color,
            area: Enum.join(upper ++ lower, " "),
            line: Enum.join(upper, " ")
          }, top}
       end)
 
-    slot = (w - l - r) / max(length(buckets), 1)
+    legend = Enum.reverse(series)
+    slot = (w - l - r) / max(count, 1)
 
     assigns =
       assign(assigns,
@@ -190,6 +192,7 @@ defmodule GearedWeb.PeopleViz do
         right: w - r,
         bottom: h - b,
         layers: layers,
+        legend: legend,
         yticks: Enum.map(ticks, &{&1, sy.(&1)}),
         columns:
           for {bk, i} <- indexed do
@@ -197,7 +200,7 @@ defmodule GearedWeb.PeopleViz do
               x: sx.(i) - slot / 2,
               w: slot,
               title:
-                Enum.map_join(Enum.reverse(series), "\n", fn {k, label, _} ->
+                Enum.map_join(legend, "\n", fn {k, label, _} ->
                   "#{assigns.format.(value.(bk, k))} #{label}"
                 end),
               bucket: bk
@@ -206,7 +209,7 @@ defmodule GearedWeb.PeopleViz do
         xlabels:
           for(
             {bk, i} <- indexed,
-            rem(length(buckets) - 1 - i, max(1, ceil(length(buckets) / 6))) == 0,
+            rem(count - 1 - i, label_every) == 0,
             do: {assigns.bucket_label.(bk), sx.(i)}
           )
       )
@@ -261,9 +264,9 @@ defmodule GearedWeb.PeopleViz do
         </rect>
       </GearedWeb.Charts.plot>
       <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span :for={layer <- Enum.reverse(@layers)} class="inline-flex items-center gap-1.5">
-          <span class="inline-block size-2.5 rounded-sm" style={"background: #{layer.color}"} />
-          {layer.label}
+        <span :for={{_, label, color} <- @legend} class="inline-flex items-center gap-1.5">
+          <span class="inline-block size-2.5 rounded-sm" style={"background: #{color}"} />
+          {label}
         </span>
       </div>
       <details id={"#{@id}-table"} class="text-xs">
@@ -275,16 +278,16 @@ defmodule GearedWeb.PeopleViz do
             <thead>
               <tr class="text-left text-muted-foreground">
                 <th class="py-1 pr-3 font-medium">Period</th>
-                <th :for={layer <- Enum.reverse(@layers)} class="py-1 pr-3 text-right font-medium">
-                  {layer.label}
+                <th :for={{_, label, _} <- @legend} class="py-1 pr-3 text-right font-medium">
+                  {label}
                 </th>
               </tr>
             </thead>
             <tbody>
               <tr :for={bk <- @buckets} class="border-t border-border">
                 <td class="py-1 pr-3 text-muted-foreground">{@bucket_label.(bk)}</td>
-                <td :for={layer <- Enum.reverse(@layers)} class="py-1 pr-3 text-right tabular-nums">
-                  {@format.(Map.get(@values, {bk, layer.key}, 0))}
+                <td :for={{key, _, _} <- @legend} class="py-1 pr-3 text-right tabular-nums">
+                  {@format.(Map.get(@values, {bk, key}, 0))}
                 </td>
               </tr>
             </tbody>

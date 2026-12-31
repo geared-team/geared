@@ -75,7 +75,7 @@ defmodule Geared.Activity.SessionFactsTest do
     for name <- ~w(claude_logs codex_logs), do: Ingest.ingest("logs", otlp(name))
     Ingest.ingest("metrics", otlp("claude_metrics"))
 
-    assert length(raw()) >= 2
+    assert [_, _ | _] = raw()
     assert facts() == raw()
 
     {:ok, _} = Retention.save_setting(%{"raw_days" => "32"})

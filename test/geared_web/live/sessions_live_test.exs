@@ -3,32 +3,9 @@ defmodule GearedWeb.SessionsLiveTest do
 
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
+  import Geared.Fixtures, only: [sessions: 2]
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
-
-  # One priced request for each `{session, email, cost}`, in one payload
-  # of `team`.
-  defp sessions(team, rows) do
-    records =
-      for {id, email, cost} <- rows do
-        %{
-          "timeUnixNano" => "#{System.os_time(:nanosecond) - 3_600_000_000_000}",
-          "body" => %{"stringValue" => "claude_code.api_request"},
-          "attributes" => [
-            attr("session.id", id),
-            attr("user.email", email),
-            attr("request_id", "r-#{id}"),
-            attr("cost_usd", "#{cost}")
-          ]
-        }
-      end
-
-    Geared.Ingest.ingest(
-      "logs",
-      %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => records}]}]},
-      %{"team.name" => team}
-    )
-  end
 
   defp commit(session) do
     Geared.Ingest.hook(
@@ -54,7 +31,8 @@ defmodule GearedWeb.SessionsLiveTest do
     sessions("web", for(i <- 1..53, do: {"s#{100 + i}", "ana@acme.com", i * 1.0}))
 
     {:ok, view, _html} = live(conn, ~p"/sessions")
-    assert length(row_ids(view)) == 50
+    first_page = row_ids(view)
+    assert Enum.count(first_page) == 50
     assert has_element?(view, "#sessions-pager", "Showing 1 to 50 of 53")
     assert has_element?(view, "#answer-text", "53 sessions")
     refute has_element?(view, "#sessions h2", "53 sessions")
@@ -62,7 +40,7 @@ defmodule GearedWeb.SessionsLiveTest do
 
     view |> element("#sessions-pager a", "2") |> render_click()
     assert_patch(view, ~p"/sessions?page=2")
-    assert length(row_ids(view)) == 3
+    assert Enum.sort(first_page ++ row_ids(view)) == Enum.map(101..153, &"session-s#{&1}")
     assert has_element?(view, "#sessions-pager", "Showing 51 to 53 of 53")
 
     # A click on a header sorts by that column, from the first page.

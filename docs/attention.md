@@ -9,11 +9,11 @@ Admins and leads see the numbers of every person. A member sees only their own p
 The numbers of a person have the same definitions as the numbers of a team (see "Deliveries"). One function, `Geared.Analytics.Overview.by_person/1`, computes them with the same queries as the team numbers. The person page reads the same rows, so the people table and the person page never disagree.
 
 - **Leverage:** the deliveries of the interactive sessions of the person, divided by their human hours.
-- **Cost:** the spend of the person, divided by their deliveries.
+- **Cost:** the token cost of the person, divided by their deliveries.
 - The person of a delivery is the person of its session: the `user.email` of OpenTelemetry, else the account ID, else the email of the hook rows (Cursor).
 - The human hours of a person are the union of the human intervals of all their sessions, as for a team (see "Supervision load").
 
-The people of a team add up to the team for deliveries, human hours and spend. A person who works for two teams counts in each team, and once in the total. A ratio does not add up: the Leverage of a team is not the mean of the Leverage of its people. For example, 2 changes in 2 h and 1 change in 30 min give a mean of 1.5 per hour, but the team has 3 changes in 2.5 h, 1.2 per hour.
+The people of a team add up to the team for deliveries, human hours and token cost. A person who works for two teams counts in each team, and once in the total. A ratio does not add up: the Leverage of a team is not the mean of the Leverage of its people. For example, 2 changes in 2 h and 1 change in 30 min give a mean of 1.5 per hour, but the team has 3 changes in 2.5 h, 1.2 per hour.
 
 ### Small samples and changes
 
@@ -22,7 +22,7 @@ A count of n deliveries has a relative error of about 1/√n: about 70% for 2 de
 - **Leverage:** fewer than 10 deliveries of interactive sessions, or fewer than 10 human hours.
 - **Cost per change:** fewer than 10 deliveries.
 
-The change from the previous period shows only when the data covers the whole previous period. A rate, such as the tool failure rate, changes in percentage points. Other values change in percent. The color says better (green) or worse (red), from the direction of the metric, and the text says the same word. A neutral metric, such as spend, has no color. A change is gray and says "within noise" when either period is low confidence. On the overview, the person page and the digest, a change is also within noise when its 95% interval includes 0. The interval comes from 1,000 bootstrap samples of the days of both periods, and each day keeps its deliveries, human hours and spend together. The people table uses only the count rule.
+The change from the previous period shows only when the data covers the whole previous period. A rate, such as the tool failure rate, changes in percentage points. Other values change in percent. The color says better (green) or worse (red), from the direction of the metric, and the text says the same word. A neutral metric, such as token cost, has no color. A change is gray and says "within noise" when either period is low confidence. On the overview, the person page and the digest, a change is also within noise when its 95% interval includes 0. The interval comes from 1,000 bootstrap samples of the days of both periods, and each day keeps its deliveries, human hours and token cost together. The people table uses only the count rule.
 
 `GearedWeb.Metrics` defines each shared metric once: its name, its base, its formatter, its direction and whether it is a rate. A ratio with a base of 0 shows "–".
 
@@ -34,7 +34,7 @@ The change from the previous period shows only when the data covers the whole pr
 ### The person page
 
 - **Weekly line:** changes per human hour for each of the last 8 weeks of 7 days, as one line.
-- **Agent profile:** the agents and models, with their share of the sessions and of the spend. The MCP servers, the slash commands and the subagent types. The permission mode of the human turns, and the share of approvals that a rule gave.
+- **Agent profile:** the agents and models, with their share of the sessions and of the token cost. The MCP servers, the slash commands and the subagent types. The permission mode of the human turns, and the share of approvals that a rule gave.
 
 Limits:
 

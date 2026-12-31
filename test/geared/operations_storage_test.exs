@@ -28,13 +28,22 @@ defmodule Geared.OperationsStorageTest do
 
       sample(DateTime.add(now, -31, :day), 0)
       prior = div(bytes, 2)
-      sample(DateTime.add(now, -2, :day), prior)
+      baseline = DateTime.add(now, -2, :day)
+      sample(baseline, prior)
+      before = DateTime.diff(DateTime.utc_now(), baseline)
       report = Storage.report()
-      assert_in_delta report.growth.daily_bytes, (report.total_bytes - prior) / 2, 2
+      after_report = DateTime.diff(DateTime.utc_now(), baseline)
 
-      assert_in_delta report.growth.projected_bytes,
-                      report.total_bytes + 15 * (report.total_bytes - prior),
-                      50
+      assert report.growth.since == baseline
+      change = report.total_bytes - prior
+      assert change > 0
+
+      assert Enum.any?(before..after_report, fn seconds ->
+               daily = change * 86_400 / seconds
+
+               report.growth.daily_bytes == round(daily) and
+                 report.growth.projected_bytes == round(report.total_bytes + 30 * daily)
+             end)
 
       import Phoenix.LiveViewTest
       html = render_component(&GearedWeb.InstanceStorage.storage/1, report: report)

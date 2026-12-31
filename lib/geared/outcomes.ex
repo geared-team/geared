@@ -282,19 +282,22 @@ defmodule Geared.Outcomes do
   GitHub did not give them).
   """
   def pull_request_attrs(url, repo, kind, %{pr: pr, commits: commits, reviews: reviews} = r) do
-    url
-    |> attrs(repo, pr, commits)
+    attrs = attrs(url, repo, pr, commits)
+
+    attrs
     |> Map.merge(review_attrs(reviews))
     |> Map.merge(%{
       author_kind: kind,
       test_files: Signals.test_files?(r.files),
-      ci_failed: if(r.check_runs, do: Signals.ci_failed?(r.check_runs, time(pr["merged_at"]))),
+      ci_failed: if(r.check_runs, do: Signals.ci_failed?(r.check_runs, attrs.merged_at)),
       rubber_stamp: Signals.rubber_stamp?(pr, reviews, commits),
       issue_keys: Signals.issue_keys(repo, pr["title"], pr["body"], get_in(pr, ["head", "ref"]))
     })
   end
 
   defp attrs(url, repo, pr, commits) do
+    opened_at = time(pr["created_at"])
+
     %{
       url: url,
       repo: repo,
@@ -303,7 +306,7 @@ defmodule Geared.Outcomes do
       state: if(pr["merged_at"], do: "merged", else: pr["state"]),
       draft: pr["draft"] == true,
       author: get_in(pr, ["user", "login"]),
-      opened_at: time(pr["created_at"]),
+      opened_at: opened_at,
       merged_at: time(pr["merged_at"]),
       closed_at: time(pr["closed_at"]),
       additions: pr["additions"],
@@ -311,7 +314,7 @@ defmodule Geared.Outcomes do
       changed_files: pr["changed_files"],
       merge_commit_sha: pr["merge_commit_sha"],
       commit_shas: Enum.map(commits, & &1["sha"]),
-      commits_after_open: commits_after_open(commits, time(pr["created_at"])),
+      commits_after_open: commits_after_open(commits, opened_at),
       synced_at: DateTime.utc_now(:second)
     }
   end

@@ -3,6 +3,17 @@ defmodule Geared.Analytics.StatsTest do
 
   alias Geared.Analytics.Stats
 
+  test "the mean and median distinguish empty lists and odd and even sample sizes" do
+    assert Stats.mean([]) == nil
+    assert Stats.median([]) == nil
+
+    assert Stats.mean([9, 1, 2]) == 4.0
+    assert Stats.median([9, 1, 2]) === 2
+
+    assert Stats.mean([9, 1, 2, 5]) == 4.25
+    assert Stats.median([9, 1, 2, 5]) == 3.5
+  end
+
   # Team weeks of two groups. The comparison teams shift by +0.2 after the
   # change, the teams with the change by +0.5, so the true effect is +0.3.
   defp groups(noise) do

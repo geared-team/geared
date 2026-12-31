@@ -40,6 +40,31 @@ defmodule GearedCloud.GitHubInstallationsTest do
     assert :ok = Tenant.run(second.id, fn -> GitHubInstallations.connect(other, 42, "team") end)
   end
 
+  test "moving an installation invalidates pending repository reads and cached tokens" do
+    {first, admin} = organization("first")
+    {second, other} = organization("second")
+    stub_github()
+
+    pending =
+      Tenant.run(first.id, fn ->
+        assert :ok = GitHubInstallations.connect(admin, 42, "team")
+        expect_token("first-token", 3600)
+        assert {:ok, "first-token"} = GitHubInstallations.token()
+        GitHubInstallations.repository_task(GitHubInstallations.current(), 1)
+      end)
+
+    assert :ok = Tenant.run(first.id, fn -> GitHubInstallations.disconnect(admin) end)
+    assert :ok = Tenant.run(second.id, fn -> GitHubInstallations.connect(other, 42, "team") end)
+
+    Req.Test.stub(__MODULE__, fn _ -> flunk("The former organization contacted GitHub") end)
+
+    assert :not_installed = Tenant.run(first.id, &GitHubInstallations.token/0)
+    assert :error = pending |> Task.async() |> Task.await()
+
+    expect_token("second-token", 3600)
+    assert {:ok, "second-token"} = Tenant.run(second.id, &GitHubInstallations.token/0)
+  end
+
   test "a stale scope cannot change the connection after local access changes" do
     {org, admin} = organization("stale")
 

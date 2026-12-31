@@ -177,14 +177,7 @@ defmodule Geared.Analytics.CostFlow do
     """
     , s AS (
       SELECT root, bool_or(committed) AS committed,
-        CASE
-          WHEN bool_or(committed) THEN 'code'
-          WHEN sum(tool_calls) = 0 THEN 'chat'
-          WHEN sum(edit_calls) > 0 THEN 'code'
-          WHEN sum(web_calls) * 3 >= sum(tool_calls) THEN 'research'
-          WHEN sum(shell_calls) > 0 THEN 'operations'
-          ELSE 'reading'
-        END AS type
+        #{Geared.Analytics.Attention.work_type_sql()} AS type
       FROM rows GROUP BY root HAVING sum(events) > 0
     ), d AS (
       SELECT root, team, agent, person, sum(cost) AS cost

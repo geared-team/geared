@@ -72,7 +72,7 @@ defmodule GearedCloud.Operator do
       |> update_change(:email, &String.trim/1)
       |> validate_required([:email, :permission])
       |> validate_format(:email, ~r/^[^@,;\s]+@[^@,;\s]+$/)
-      |> validate_length(:email, max: 160)
+      |> validate_length(:email, max: 160, count: :graphemes)
       |> validate_inclusion(:permission, ["manager", "reviewer"])
       |> put_change(:granted_by, actor)
       |> unique_constraint(:email)

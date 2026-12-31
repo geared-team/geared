@@ -50,7 +50,7 @@ An empty period returns HTTP 200 with zero totals.
 | `deliveries` | AI-assisted pull requests that merged during the period. |
 | `human_hours` | Hours of human attention. Geared counts overlapping time once per person. |
 | `agent_hours` | Hours in interactive turns for sessions with a known person. Geared counts overlapping turns once per person, as on the Attention page. |
-| `spend_usd` | Model spend in US dollars, including estimated costs when available. Missing prices can reduce this total. |
+| `spend_usd` | Estimated token cost in USD. Missing prices can reduce this total. Geared excludes enterprise billing reports. |
 | `sessions` | Distinct root sessions with activity. A session can count in more than one period. |
 | `tokens` | Input, output, cache read and cache creation tokens. |
 | `commits` | Commits from agent events. |

@@ -1,14 +1,8 @@
 defmodule GearedWeb.Layouts do
-  @moduledoc """
-  This module holds layouts and related functionality
-  used by your application.
-  """
+  @moduledoc "Provides the application shell, navigation and flash messages."
+
   use GearedWeb, :html
 
-  # Embed all files in layouts/* within this module.
-  # The default root.html.heex file contains the HTML
-  # skeleton of your application, namely HTML headers
-  # and other static content.
   embed_templates "layouts/*"
 
   # The pages without a group, above the groups, each with its icon for the

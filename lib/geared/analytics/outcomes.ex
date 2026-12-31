@@ -21,6 +21,7 @@ defmodule Geared.Analytics.Outcomes do
 
   import Ecto.Query
   import Geared.Analytics.Query
+  import Geared.Analytics.Stats, only: [mean: 1, median: 1]
   alias Geared.Repo
   alias Geared.Activity.Event
   alias Geared.Outcomes.PullRequest
@@ -34,15 +35,17 @@ defmodule Geared.Analytics.Outcomes do
       links
       |> Enum.group_by(& &1.url)
       |> Enum.map(fn {url, ls} ->
+        sessions = ls |> Enum.map(& &1.session_id) |> Enum.uniq()
+
         %{
           url: url,
           repo: hd(ls).repo,
           number: hd(ls).number,
           agent: ls |> Enum.map(& &1.agent) |> Enum.find(& &1),
-          sessions: ls |> Enum.map(& &1.session_id) |> Enum.uniq(),
+          sessions: sessions,
           linked_at: ls |> Enum.map(& &1.time) |> Enum.min(DateTime),
           cost: cost[url],
-          pr_counts: Map.take(counts, Enum.map(ls, & &1.session_id)),
+          pr_counts: Map.take(counts, sessions),
           pr: prs[url]
         }
       end)
@@ -250,21 +253,6 @@ defmodule Geared.Analytics.Outcomes do
   defp share(items, pred), do: Enum.count(items, pred) / length(items)
 
   defp hours(from, to), do: DateTime.diff(to, from) / 3600
-
-  defp mean([]), do: nil
-  defp mean(values), do: Enum.sum(values) / length(values)
-
-  defp median([]), do: nil
-
-  defp median(values) do
-    sorted = Enum.sort(values)
-    n = length(sorted)
-    mid = div(n, 2)
-
-    if rem(n, 2) == 1,
-      do: Enum.at(sorted, mid),
-      else: (Enum.at(sorted, mid - 1) + Enum.at(sorted, mid)) / 2
-  end
 
   @doc """
   The issue keys of the agent pull requests of the sessions `ids`: one

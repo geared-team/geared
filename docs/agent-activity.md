@@ -40,7 +40,7 @@ Without `OTEL_LOG_TOOL_DETAILS=1`, Claude Code sends a placeholder (`custom_skil
 - **Installed and used:** for each skill, the people who have it installed and the people who ran it. A skill that people installed and nobody ran shows "Not used". Only people whose client sent a list count as installed. The page says how many of the active people did.
 - **Installed overhead:** the agent puts one line for each installed skill in every request. The cost of a skill counts its line in each request that is not an overhead request, at the cache read price. The size of the line is `listed_bytes` from the context sizes of the session (`geared_context`, see "The Geared client"). A session without context sizes, or whose context sizes list no skill, uses `description_bytes` of its skill list. Claude Code cuts a description at 1,536 characters, so a Claude Code description counts at most 1,536 bytes. Codex cuts at other sizes, so its description counts whole.
 - **Lifecycle:** for each skill, the first time Geared saw it, the week with the most people who ran it, and the last run, from the last 13 weeks.
-- **Sessions with the skill against other sessions:** the interactive Claude Code sessions of the period that ran the skill, against the sessions of the same teams that did not. Each team of the other sessions has the weight of its share of the skill sessions. The page shows the difference in Leverage (deliveries per human hour) and Cost (spend per delivery) in percent, with a 90% band. A delivery is a merged pull request with the session as its first link, in the period. A metric needs 30 sessions and 10 deliveries on each side, else the page shows "Too few sessions". The sessions with a skill can have other tasks, so a difference is not a cause.
+- **Sessions with the skill against other sessions:** the interactive Claude Code sessions of the period that ran the skill, against the sessions of the same teams that did not. Each team of the other sessions has the weight of its share of the skill sessions. The page shows the difference in Leverage (deliveries per human hour) and Cost (token cost per delivery) in percent, with a 90% band. A delivery is a merged pull request with the session as its first link, in the period. A metric needs 30 sessions and 10 deliveries on each side, else the page shows "Too few sessions". The sessions with a skill can have other tasks, so a difference is not a cause.
 - **Skills of each person:** the installed skills, the runs and the installed skills without a run. Leads and admins see each person. A member sees only their own row.
 
 ## MCP servers
@@ -68,11 +68,11 @@ The toolset page (`/toolset?kind=plugin`) shows which Claude Code plugins people
 
 ## Subagents
 
-The toolset page (`/toolset?kind=subagent`) shows the spend of each type of subagent.
+The toolset page (`/toolset?kind=subagent`) shows the token cost of each type of subagent.
 
 - **Type:** the type of the subagent requests in OpenTelemetry, for example `Explore`. A custom agent has its own row when Claude Code sends its name in `agent.name`, as 2.1.335 does. Requests that say only `custom` share the row `custom`.
-- **Spend, requests and tokens:** the requests of the subagent thread. **Share of session spend:** the spend of the type, divided by the whole spend of the sessions that used it.
-- **Runs:** the starts of the type in the `SubagentStart` hook. **Cost per run:** the spend of the type in the sessions that sent this hook, divided by the runs. A session without the hook stays out of the cost per run.
+- **Token cost, requests and tokens:** the requests of the subagent thread. **Share of session token cost:** the token cost of the type, divided by the total token cost of the sessions that used it.
+- **Runs:** the starts of the type in the `SubagentStart` hook. **Cost per run:** the token cost of the type in the sessions that sent this hook, divided by the runs. A session without the hook stays out of the cost per run.
 - **Cache read share:** the cache read tokens of all input tokens.
 - A number of sessions opens the sessions that used the type.
 
@@ -98,4 +98,4 @@ Limits:
 
 Human attention counts only interactive sessions: the prompts, the short prompts, the waits, the agent hours and the human hours. A script that sends prompts to `claude -p` does not add human prompts.
 
-Leverage counts only the merged changes of interactive sessions. An autonomous session has no human time, so its changes would make Leverage too high. The Leverage sentence names the changes of autonomous sessions apart. The overview and the person page show the sessions, the spend and the merged changes of each mode.
+Leverage counts only the merged changes of interactive sessions. An autonomous session has no human time, so its changes would make Leverage too high. The Leverage sentence names the changes of autonomous sessions apart. The overview and the person page show the sessions, the token cost and the merged changes of each mode.

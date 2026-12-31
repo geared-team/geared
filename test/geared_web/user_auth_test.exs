@@ -257,29 +257,19 @@ defmodule GearedWeb.UserAuthTest do
       assert updated_socket.assigns.current_scope.user.id == user.id
     end
 
-    test "redirects to login page if there isn't a valid user_token", %{conn: conn} do
-      user_token = "invalid_token"
-      session = conn |> put_session(:user_token, user_token) |> get_session()
-
+    test "redirects to login when the session token is missing or invalid", %{conn: conn} do
       socket = %LiveView.Socket{
         endpoint: GearedWeb.Endpoint,
         assigns: %{__changed__: %{}, flash: %{}}
       }
 
-      {:halt, updated_socket} = UserAuth.on_mount(:require_authenticated, %{}, session, socket)
-      assert updated_socket.assigns.current_scope == nil
-    end
+      session = get_session(conn)
 
-    test "redirects to login page if there isn't a user_token", %{conn: conn} do
-      session = conn |> get_session()
-
-      socket = %LiveView.Socket{
-        endpoint: GearedWeb.Endpoint,
-        assigns: %{__changed__: %{}, flash: %{}}
-      }
-
-      {:halt, updated_socket} = UserAuth.on_mount(:require_authenticated, %{}, session, socket)
-      assert updated_socket.assigns.current_scope == nil
+      for data <- [session, Map.put(session, "user_token", "invalid_token")] do
+        assert {:halt, updated} = UserAuth.on_mount(:require_authenticated, %{}, data, socket)
+        assert updated.assigns.current_scope == nil
+        assert {:redirect, %{to: "/users/log-in"}} = updated.redirected
+      end
     end
   end
 

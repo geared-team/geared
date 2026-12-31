@@ -26,7 +26,7 @@ defmodule GearedWeb.ChartLiveTest do
       guides =
         LazyHTML.query(chart, ".rate-guide text") |> Enum.map(&String.trim(LazyHTML.text(&1)))
 
-      assert length(guides) == 4
+      assert Enum.count(guides) == 4
       assert "#{rate} / h" in guides
     end
   end

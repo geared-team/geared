@@ -145,10 +145,11 @@ defmodule GearedWeb.DeliveryCharts do
     days = assigns.days
     rates = for d <- days, d.rate, do: d.rate
     mean = Stats.mean(rates)
+    count = length(rates)
 
     limits =
-      if length(rates) >= 20 do
-        sd = :math.sqrt(Enum.sum_by(rates, &((&1 - mean) ** 2)) / (length(rates) - 1))
+      if count >= 20 do
+        sd = :math.sqrt(Enum.sum_by(rates, &((&1 - mean) ** 2)) / (count - 1))
         [max(0, mean - 2 * sd), mean + 2 * sd]
       else
         []
@@ -392,7 +393,8 @@ defmodule GearedWeb.DeliveryCharts do
       for {name, changes} <- groups do
         costs = Enum.map(changes, & &1.cost)
         median = Stats.quantile(costs, 0.5)
-        dots = if length(changes) < 10, do: changes, else: []
+        count = length(costs)
+        dots = if count < 10, do: changes, else: []
 
         link =
           cond do
@@ -409,12 +411,12 @@ defmodule GearedWeb.DeliveryCharts do
         %{
           name: name || if(assigns.mode == "spread", do: "All merges", else: "Unassigned"),
           link: link,
-          count: length(costs),
+          count: count,
           median: median,
           dots: dots,
           path: if(dots == [], do: ridge(costs, x)),
           label:
-            "#{length(costs)} merged · #{usd(Enum.min(costs))} to #{usd(Enum.max(costs))} · median #{usd(median)}"
+            "#{count} merged · #{usd(Enum.min(costs))} to #{usd(Enum.max(costs))} · median #{usd(median)}"
         }
       end
 

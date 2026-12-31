@@ -1,5 +1,7 @@
 # Development and tests
 
+See [the application architecture](architecture.md) to follow a request from ingestion to a chart.
+
 ## Run Geared with Elixir
 
 You need Elixir 1.20 or later, Erlang/OTP 29.2.1 or later and PostgreSQL 15 or later. CI and Docker use Elixir 1.20.5 with Erlang/OTP 29.2.1.

@@ -18,6 +18,19 @@ defmodule Geared.Analytics.Stats do
   def mean([]), do: nil
   def mean(xs), do: Enum.sum(xs) / length(xs)
 
+  @doc "Returns the middle value, the mean of the two middle values or nil for an empty list."
+  def median([]), do: nil
+
+  def median(values) do
+    sorted = Enum.sort(values)
+    n = length(sorted)
+    mid = div(n, 2)
+
+    if rem(n, 2) == 1,
+      do: Enum.at(sorted, mid),
+      else: (Enum.at(sorted, mid - 1) + Enum.at(sorted, mid)) / 2
+  end
+
   @doc "The value at share `p` (0 to 1) of a list, by linear interpolation."
   def quantile([], _p), do: nil
 

@@ -111,7 +111,7 @@ defmodule Geared.Annotations.ImpactTest do
     end
   end
 
-  setup do
+  defp change_with_history do
     # The change was 3 weeks and 2 hours ago. The data starts 4 weeks before
     # it, so 3 complete weeks are before and 3 after.
     anchor = TeamWeeks.anchor(DateTime.add(DateTime.utc_now(), -3 * @week - 7200))
@@ -125,11 +125,11 @@ defmodule Geared.Annotations.ImpactTest do
       week_of_work("mobile", week, if(week < 0, do: 2, else: 3), anchor)
     end
 
-    annotation = Repo.insert!(%Annotation{at: anchor, title: "Opus 5.5", team: "platform"})
-    %{annotation: annotation}
+    Repo.insert!(%Annotation{at: anchor, title: "Opus 5.5", team: "platform"})
   end
 
-  test "the estimate finds the known effect against the comparison teams", %{annotation: a} do
+  test "the estimate finds the known effect against the comparison teams" do
+    a = change_with_history()
     result = Impact.estimate(a, %{teams: :all, visible: []}, [a])
 
     assert %{status: :ok, team: "platform", control: ["data", "mobile"], weeks: weeks} = result
@@ -157,8 +157,8 @@ defmodule Geared.Annotations.ImpactTest do
     assert_in_delta cost.effect, 2.0 - 6.0 - (2.0 - 3.0), 1.0e-9
   end
 
-  test "a lead with one comparison team gets own history, without teams outside their teams",
-       %{annotation: a} do
+  test "a lead with one comparison team gets own history, without teams outside their teams" do
+    a = change_with_history()
     result = Impact.estimate(a, %{teams: ["platform", "data"], visible: []}, [a])
 
     assert %{status: :ok, control: ["data"]} = result
@@ -174,7 +174,8 @@ defmodule Geared.Annotations.ImpactTest do
     assert_in_delta cost.effect, 2.0 - 6.0, 1.0e-9
   end
 
-  test "a change for all teams gets own history over all teams", %{annotation: a} do
+  test "a change for all teams gets own history over all teams" do
+    a = change_with_history()
     result = Impact.estimate(%{a | team: nil}, %{teams: :all, visible: []}, [])
 
     assert %{status: :ok, team: nil, control: []} = result

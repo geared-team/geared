@@ -176,11 +176,11 @@ defmodule Geared.Activity do
 
   @doc """
   Whether Geared has an event of `person`, by the person of a row
-  (`Geared.Analytics.Query.person_sql/1`). The expression index
+  (`Geared.Analytics.Fragments.person_sql/1`). The expression index
   `events_person_time_index` answers it.
   """
   def person_seen?(person) do
-    import Geared.Analytics.Query, only: [person_sql: 1]
+    import Geared.Analytics.Fragments, only: [person_sql: 1]
     Repo.exists?(from e in Event, where: person_sql(e.attributes) == ^person)
   end
 end

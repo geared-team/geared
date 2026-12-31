@@ -463,7 +463,6 @@ defmodule Geared.Ingest.Normalize do
   defp speed("ultrafast"), do: "ultrafast"
   defp speed(_), do: nil
 
-  defp int(nil), do: 0
   defp int(v), do: v |> number() |> trunc()
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(v), do: v

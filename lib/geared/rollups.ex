@@ -653,17 +653,7 @@ defmodule Geared.Rollups do
   defp refresh_batch(rows) do
     days = Geared.Retention.raw_days()
     limit = retention_limit(days)
-    # An ordinary append does not change the facts on child rows.
-    full = for [id, nil, _] <- rows, do: id
-
-    ids = with_children(full)
-
-    full_ids = MapSet.new(ids)
-
-    updates =
-      for [id, %NaiveDateTime{} = at, kinds] <- rows,
-          not MapSet.member?(full_ids, id),
-          do: {id, DateTime.from_naive!(at, "Etc/UTC"), kinds}
+    {ids, updates} = split_updates(rows)
 
     # An older result can still supply a command to a retained decision.
     retained = Enum.reject(updates, fn {_, hour, _} -> DateTime.before?(hour, limit) end)
@@ -674,20 +664,7 @@ defmodule Geared.Rollups do
       if days, do: refresh_retained_owners(ids)
     end
 
-    {prices, changes} = Enum.split_with(retained, &(elem(&1, 2) == ["reprice"]))
-
-    for {hour, sessions} <- Enum.group_by(changes, &elem(&1, 1), &elem(&1, 0)) do
-      refresh_hours(sessions, hour, DateTime.add(hour, 1, :hour))
-    end
-
-    repriced =
-      for {hour, sessions} <- Enum.group_by(prices, &elem(&1, 1), &elem(&1, 0)),
-          id <- refresh_prices(sessions, hour),
-          do: {id, hour}
-
-    for {day, sessions} <- Enum.group_by(retained, &floor_day(elem(&1, 1)), &elem(&1, 0)) do
-      refresh_days(Enum.uniq(sessions), day, DateTime.add(day, 1, :day))
-    end
+    repriced = refresh_changed_hours(retained)
 
     affected = fn kinds ->
       changed = for {id, _, events} <- updates, Enum.any?(events, &(&1 in kinds)), do: id
@@ -708,9 +685,42 @@ defmodule Geared.Rollups do
     savings = affected.(~w(request tool_result tool_size skill_list))
     refresh_savings(savings, limit)
 
-    combined = for {id, hour, kinds} <- changes, "reprice" in kinds, do: {id, hour}
-    refresh_price_savings(repriced ++ combined, savings, limit)
+    refresh_price_savings(repriced, savings, limit)
     State.mark_refreshed()
+  end
+
+  defp split_updates(rows) do
+    # An ordinary append does not change the facts on child rows.
+    ids = with_children(for [id, nil, _] <- rows, do: id)
+
+    full_ids = MapSet.new(ids)
+
+    updates =
+      for [id, %NaiveDateTime{} = at, kinds] <- rows,
+          not MapSet.member?(full_ids, id),
+          do: {id, DateTime.from_naive!(at, "Etc/UTC"), kinds}
+
+    {ids, updates}
+  end
+
+  defp refresh_changed_hours(retained) do
+    {prices, changes} = Enum.split_with(retained, &(elem(&1, 2) == ["reprice"]))
+
+    for {hour, sessions} <- Enum.group_by(changes, &elem(&1, 1), &elem(&1, 0)) do
+      refresh_hours(sessions, hour, DateTime.add(hour, 1, :hour))
+    end
+
+    repriced =
+      for {hour, sessions} <- Enum.group_by(prices, &elem(&1, 1), &elem(&1, 0)),
+          id <- refresh_prices(sessions, hour),
+          do: {id, hour}
+
+    for {day, sessions} <- Enum.group_by(retained, &floor_day(elem(&1, 1)), &elem(&1, 0)) do
+      refresh_days(Enum.uniq(sessions), day, DateTime.add(day, 1, :day))
+    end
+
+    combined = for {id, hour, kinds} <- changes, "reprice" in kinds, do: {id, hour}
+    repriced ++ combined
   end
 
   # Retention can remove earlier activity in an hour that still has every request.

@@ -44,7 +44,6 @@ defmodule GearedCloud.GitHubController do
          when is_binary(state) and is_binary(code) and code != "" and is_binary(raw) <- params,
          true <- Plug.Crypto.secure_compare(expected, state),
          {id, ""} when id > 0 and id <= 9_223_372_036_854_775_807 <- Integer.parse(raw),
-         true <- GitHubApp.configured?(),
          {:ok, account} <- GitHubApp.verify_installation(code, id),
          :ok <- GitHubInstallations.connect(conn.assigns.current_scope, id, account) do
       conn |> put_flash(:info, "GitHub connected.") |> redirect(to: ~p"/settings/integrations")

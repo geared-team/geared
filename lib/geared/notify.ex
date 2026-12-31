@@ -217,41 +217,37 @@ defmodule Geared.Notify do
   Slack `payload`.
   """
   def due(now) do
-    clock = clock(now)
     settings = list_settings()
-    global = Enum.find(settings, &is_nil(&1.team))
+    webhooks = Enum.filter(settings, & &1.slack_webhook)
+    if webhooks == [], do: [], else: due(settings, webhooks, now)
+  end
 
-    # A silence alert has the silence as its period, so its rows are the
-    # ones of the silences that can still pass the gate.
-    silence_since = DateTime.add(now, -(Alerts.silence_config()[:baseline_days] + 1) * 86_400)
+  defp due(settings, webhooks, now) do
+    clock = clock(now)
+    sent = sent_messages(clock, now)
+    destinations = Map.new(webhooks, &{&1.team, &1})
+    owner = fn team -> Map.get(destinations, team, destinations[nil]) end
 
-    sent =
-      Repo.all(
-        from s in "notify_sent",
-          where:
-            s.period in ^[clock.week, clock.month, clock.day] or
-              (s.kind == "silence" and s.sent_at >= ^silence_since),
-          select: {s.kind, s.team, s.period, s.threshold}
-      )
-      |> MapSet.new()
+    budgets =
+      for %Setting{budget_usd: budget, team: team} <- settings,
+          budget,
+          destination = owner.(team),
+          do: {team, budget, destination}
 
     digests =
-      for %Setting{slack_webhook: webhook} = s <- settings, webhook do
+      for s <- webhooks do
         message("digest", s.team, clock.week, 0, s, fn ->
           s.team |> digest(now) |> Digest.slack()
         end)
       end
 
     alerts =
-      for %Setting{budget_usd: budget} = s <- settings,
-          budget,
-          owner = if(s.slack_webhook, do: s, else: global),
-          owner && owner.slack_webhook,
-          spend = month_spend(s.team, now),
+      for {team, budget, destination} <- budgets,
+          spend = month_spend(team, now),
           threshold <- @thresholds,
           spend >= budget * threshold / 100 do
-        message("budget", s.team, clock.month, threshold, owner, fn ->
-          alert(s.team, budget, spend, threshold, clock.month)
+        message("budget", team, clock.month, threshold, destination, fn ->
+          alert(team, budget, spend, threshold, clock.month)
         end)
       end
 
@@ -260,41 +256,26 @@ defmodule Geared.Notify do
     unsent? = fn kind, team, period -> not MapSet.member?(sent, {kind, team, period, 0}) end
 
     forecasts =
-      for %Setting{budget_usd: budget} = s <- settings,
-          budget,
-          owner = if(s.slack_webhook, do: s, else: global),
-          owner && owner.slack_webhook,
-          unsent?.("forecast", s.team, clock.month),
-          burn = Burn.burn(month_filters(s.team, now), now),
+      for {team, budget, destination} <- budgets,
+          unsent?.("forecast", team, clock.month),
+          burn = Burn.burn(month_filters(team, now), now),
           burn.forecast != nil and burn.spent < budget and burn.forecast.end > budget do
-        message("forecast", s.team, clock.month, 0, owner, fn ->
-          forecast_alert(s.team, budget, burn, clock.month)
+        message("forecast", team, clock.month, 0, destination, fn ->
+          forecast_alert(team, budget, burn, clock.month)
         end)
       end
 
     spikes =
-      for %Setting{slack_webhook: webhook} = s <- settings,
-          webhook,
+      for s <- webhooks,
           unsent?.("spike", s.team, clock.day),
           spike = Burn.spike_today(month_filters(s.team, now), now),
           spike != nil and spike.cost >= @spike_alert[:min_usd] do
         message("spike", s.team, clock.day, 0, s, fn -> spike_alert(s.team, spike) end)
       end
 
-    # The tool failure and silence alerts of a team go to the webhook of the
-    # team, else to the webhook for all teams, as the budget alerts do. The
-    # rows of sessions without a team go to the webhook for all teams.
-    owner = fn team ->
-      own = team && Enum.find(settings, &(&1.team == team and &1.slack_webhook))
-      own || (global && global.slack_webhook && global)
-    end
-
-    # Without a webhook, no query runs. Without teams, the alerts are for
-    # the whole org.
-    webhooks? = Enum.any?(settings, & &1.slack_webhook)
-    by = if webhooks? and Accounts.teams?(), do: :team, else: :org
-    jumps = if webhooks?, do: Alerts.tool_failures(%{teams: :all}, now, by), else: []
-    sources = if webhooks?, do: Alerts.sources(%{teams: :all}, now, by), else: []
+    by = if Accounts.teams?(), do: :team, else: :org
+    jumps = Alerts.tool_failures(%{teams: :all}, now, by)
+    sources = Alerts.sources(%{teams: :all}, now, by)
 
     # The window of a jump is longer than the part of a day after it, so a
     # team that got a tool failure alert in the window gets no other one.
@@ -305,19 +286,19 @@ defmodule Geared.Notify do
 
     tools =
       for {team, rows} <- jumps |> Enum.filter(& &1.jump) |> Enum.group_by(& &1.team),
-          o = owner.(team),
-          o,
+          destination = owner.(team),
           unsent?.("tool_failures", team, clock.day),
           not MapSet.member?(muted, team) do
-        message("tool_failures", team, clock.day, 0, o, fn -> tool_alert(team, rows, by) end)
+        message("tool_failures", team, clock.day, 0, destination, fn ->
+          tool_alert(team, rows, by)
+        end)
       end
 
     silences =
       for source <- sources,
           source.silent,
-          o = owner.(source.team),
-          o do
-        message("silence", source.team, silence_period(source), 0, o, fn ->
+          destination = owner.(source.team) do
+        message("silence", source.team, silence_period(source), 0, destination, fn ->
           silence_alert(source, by)
         end)
       end
@@ -327,6 +308,21 @@ defmodule Geared.Notify do
         not MapSet.member?(sent, {m.kind, m.team, m.period, m.threshold}) do
       Map.update!(m, :payload, & &1.())
     end
+  end
+
+  defp sent_messages(clock, now) do
+    # A silence alert has the silence as its period, so its rows are the
+    # ones of the silences that can still pass the gate.
+    silence_since = DateTime.add(now, -(Alerts.silence_config()[:baseline_days] + 1) * 86_400)
+
+    Repo.all(
+      from s in "notify_sent",
+        where:
+          s.period in ^[clock.week, clock.month, clock.day] or
+            (s.kind == "silence" and s.sent_at >= ^silence_since),
+        select: {s.kind, s.team, s.period, s.threshold}
+    )
+    |> MapSet.new()
   end
 
   # The teams with a sent message of `kind` in the last `hours`.

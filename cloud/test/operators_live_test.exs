@@ -43,6 +43,6 @@ defmodule GearedCloud.OperatorsLiveTest do
     view |> element("#revoke-#{grant.id}") |> render_click()
     assert has_element?(view, "#operators", "Revoked by #{manager.email}")
     assert {:ok, _} = Operator.grant(scope, reviewer.email, "manager")
-    assert length(Operator.list()) == 3
+    assert [_, _, _] = Operator.list()
   end
 end

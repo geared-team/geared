@@ -181,17 +181,23 @@ defmodule GearedWeb.ComparisonCharts do
     |> Enum.group_by(fn {_, y, _} -> floor(y / 22) end)
     |> Enum.map(fn {_, group} -> Enum.max(group) end)
     |> Enum.sort(:desc)
-    |> Enum.reduce([], fn {x, y, person}, labels ->
-      name = person |> String.split("@", parts: 2) |> hd()
-      edge = x + 16 + 9 * String.length(name)
+    |> Enum.reduce_while([], fn
+      _, [_, _, _, _] = labels ->
+        {:halt, labels}
 
-      if length(labels) < 4 and edge <= 740 and y <= 330 and
-           not Enum.any?(labels, fn {_, ly, _} -> abs(y - ly) < 21 end) and
-           not Enum.any?(points, fn {px, py, _} -> px > x and px <= edge and abs(y - py) < 14 end) do
-        [{x + 10, y, name} | labels]
-      else
-        labels
-      end
+      {x, y, person}, labels ->
+        name = person |> String.split("@", parts: 2) |> hd()
+        edge = x + 16 + 9 * String.length(name)
+
+        if edge <= 740 and y <= 330 and
+             not Enum.any?(labels, fn {_, ly, _} -> abs(y - ly) < 21 end) and
+             not Enum.any?(points, fn {px, py, _} ->
+               px > x and px <= edge and abs(y - py) < 14
+             end) do
+          {:cont, [{x + 10, y, name} | labels]}
+        else
+          {:cont, labels}
+        end
     end)
   end
 

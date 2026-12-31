@@ -624,12 +624,10 @@ defmodule GearedWeb.DeliveryLive do
     ]
   end
 
-  defp format(value, :share), do: percent(value)
+  defp format(nil, _unit), do: "–"
+  defp format(value, :share), do: Metrics.percent(value)
   defp format(value, :hours), do: hours(value)
-  defp format(value, :number), do: number(value)
-
-  defp number(nil), do: "–"
-  defp number(n), do: "#{Float.round(n * 1.0, 1)}"
+  defp format(value, :number), do: "#{Float.round(value * 1.0, 1)}"
 
   attr :pr, :any, required: true
 
@@ -713,9 +711,6 @@ defmodule GearedWeb.DeliveryLive do
   defp state_class("merged"), do: "bg-success/15 text-success"
   defp state_class("closed"), do: "bg-destructive/15 text-destructive"
   defp state_class(_), do: "bg-muted text-muted-foreground"
-
-  defp percent(nil), do: "–"
-  defp percent(rate), do: "#{round(rate * 100)}%"
 
   defp hours(nil), do: "–"
   defp hours(h) when h < 1, do: "#{round(h * 60)} min"

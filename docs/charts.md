@@ -2,26 +2,26 @@
 
 ## Explore charts
 
-Select a chart under Explore on Home, Delivery, Attention, Spend, Context, Toolset or a person page. Select a tab to change the view. The X label identifies the horizontal axis. The Y label identifies the vertical axis.
+Select a chart under Explore on Home, Delivery, Attention, Token cost, Context, Toolset or a person page. Select a tab to change the view. The X label identifies the horizontal axis. The Y label identifies the vertical axis.
 
 Move the pointer over a mark or use the keyboard to read its values. On a touch screen, tap a linked mark once to see the values. Tap it again to open the link. Press Escape to close the tooltip. With no tooltip open, press Escape to return to the section with the date and team filters.
 
 On Adoption, select **Show outcomes and comparison charts**. Only leads and admins can compare people. The weekly charts show up to eight weeks. An asterisk marks a partial week. The totals use the full selected period.
 
-Spend per merge divides all priced spend by the number of merged agent pull requests. Merges per human hour uses only interactive merges. The session time chart counts overlapping sessions separately. It estimates time from the intervals between events.
+Geared divides the estimated token cost by the number of merged agent pull requests to calculate cost per merge. Merges per human hour uses only interactive merges. The session time chart counts overlapping sessions separately. It estimates time from the intervals between events.
 
 ## Flow charts
 
-Geared follows the spend, the agent pull requests and the human hours of a period from start to end. The attention flow is a Sankey chart (`GearedWeb.Viz.sankey/1`). Every flow goes through every column, so each column adds up to the total. A flow that ends early goes on through a light "carry" node, for example "Not merged". The chart has a table view with the values.
+Geared follows the token cost, the agent pull requests and the human hours of a period from start to end. The attention flow is a Sankey chart (`GearedWeb.Viz.sankey/1`). Every flow goes through every column, so each column adds up to the total. A flow that ends early goes on through a light "carry" node, for example "Not merged". The chart has a table view with the values.
 
-### Where the spend goes
+### Where the token cost goes
 
-Geared splits all spend of the period in dollars (`Geared.Analytics.CostFlow`) by:
+Geared splits the token cost for the period in USD (`Geared.Analytics.CostFlow`) by:
 
 1. The work type (code, research, operations, reading or chat), the team and the agent. A split by thread is not there, because it made the query about twice as slow (see `docs/research/rollups.md`).
 2. The outcome of the main session: merged, pull request open or not synced, pull request closed, a commit without a pull request, code with no commit, or other work with no commit. The cost of a session is split evenly across its pull requests.
 
-"Spend that never reached main" is the waste. Waste needs the intent to write code:
+"Token cost that never reached main" is the waste. Waste needs the intent to write code:
 
 - A code session with no commit. A session is code when it committed or edited files.
 - A pull request closed without a merge.
@@ -74,21 +74,21 @@ The human lanes come from the same human segments as the human hours, so their s
 
 Three charts answer where the money goes, what it buys and when the agents run. Each chart has hover tooltips or a table view.
 
-### Spend that never reached main
+### Token cost that never reached main
 
-The delivery page shows the waste in one line (`GearedWeb.CostViz.waste/1`): the spend of code sessions with no commit and of closed pull requests, with its share of all spend (see "Where the spend goes"). The line links to the `/waste` list of its sessions.
+The delivery page shows the waste in one line (`GearedWeb.CostViz.waste/1`): the token cost of code sessions with no commit and of closed pull requests, with its share of total token cost (see "Where the token cost goes"). The line links to the `/waste` list of its sessions.
 
 ### Budget burn-up
 
-The spend page shows the spend of the current calendar month against the budget (`Geared.Analytics.Burn`). The month and its days are in the dashboard time zone, as for the budget alerts.
+The Token cost page compares the estimated cost for the current calendar month with the budget (`Geared.Analytics.Burn`). The month and its days are in the dashboard time zone, as for the budget alerts.
 
 - The budget is the setting of the one team of the view, or the setting for all teams. A view of some teams, but not all, has no budget. The budget covers all agents, so this chart ignores the agent filter.
-- A week is 7 full days that end before today. The history starts on the first day with spend. With fewer than 2 full weeks of history, the card shows no forecast and the number of days it has.
+- A week is 7 full days that end before today. The history starts on the first day with token cost. With fewer than 2 full weeks of history, the card shows no forecast and the number of days it has.
 - Forecast for the month end: Geared builds the rest of the month 1,000 times from whole weeks, drawn at random from the last 8 full weeks. A part of a week at the end takes the matching days of one more drawn week. The median is the forecast, and the 10th to 90th percentiles are the band. A fixed seed gives the same forecast for the same data.
 - Public holidays: the settings page has one holiday region for the install, a country and an optional state from `dayoff`. A drawn holiday on a normal day takes the median of the normal days of its weekday. A drawn normal day on a holiday takes the median of the past holidays. Without a region, all days are normal.
 - The card says what a typical week costs: the median of the drawn weeks, from the 10th to the 90th percentile.
 - Next month and next quarter: a least squares line through the last 8 to 12 weekly totals. The band adds the 10th and the 90th percentile of the distances of the weeks from the line, once for each week of the period. The next quarter is the calendar quarter after the current one. With fewer than 8 full weeks, the card says how many more weeks it needs.
-- A day is far above normal when its spend is more than twice the median of the 14 days before it, and more than that median plus 3 times the median absolute deviation of those days. A day after 14 days with a median of zero is not marked. An orange dot marks such a day.
+- A day is far above normal when its token cost is more than twice the median of the 14 days before it, and more than that median plus 3 times the median absolute deviation of those days. A day after 14 days with a median of zero is not marked. An orange dot marks such a day.
 
 ## Practices
 

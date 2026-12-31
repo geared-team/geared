@@ -639,7 +639,7 @@ defmodule Geared.Ingest.Hook do
   # pair.
   defp commit_rows(base, short, headers) do
     with short when is_binary(short) <- short,
-         repo when is_binary(repo) <- github_repo(headers["x-geared-repo"]),
+         repo when is_binary(repo) <- base.data["repo"],
          {:ok, sha} <- full_sha(short, headers["x-geared-head"]) do
       [
         row(base, "commit", "commit:#{repo}:#{sha}:#{base.session_id}", %{

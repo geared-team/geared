@@ -2,15 +2,9 @@ defmodule GearedCloud.MembersTest do
   use GearedWeb.ConnCase, async: true
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
+  import GearedCloud.Fixtures, only: [organization: 2]
   alias Geared.{Accounts, Accounts.User, Repo, Tenant}
-  alias GearedCloud.{Login, MemberInvitations, Members, Membership, Organizations, Storage}
-
-  defp organization(owner, name) do
-    {:ok, request} = GearedCloud.request(%{email: owner.email, organization: name}, owner)
-    :ok = GearedCloud.decide(request.id, "approved", owner)
-    {:ok, slug} = Organizations.reserve(request)
-    Repo.get_by!(GearedCloud.Organization, slug: slug)
-  end
+  alias GearedCloud.{Login, MemberInvitations, Members, Membership, Storage}
 
   defp join(owner, org, email) do
     {:ok, _} = MemberInvitations.invite(owner, org.slug, %{email: email, role: "member"})

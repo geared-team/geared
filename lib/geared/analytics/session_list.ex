@@ -57,6 +57,10 @@ defmodule Geared.Analytics.SessionList do
 
     {share_ids, share_costs} = Enum.unzip(opts[:shares] || %{})
 
+    # For one person, look up links by session. Across the organization,
+    # scanning the links once avoids an index lookup for every session.
+    links = if filters[:person], do: "AND session_id IN (SELECT session_id FROM g)", else: ""
+
     rows =
       Rollups.all(
         "session_hours",
@@ -84,7 +88,7 @@ defmodule Geared.Analytics.SessionList do
           ) t GROUP BY session_id
         ), l AS MATERIALIZED (
           SELECT session_id, count(DISTINCT data->>'url') AS prs FROM events
-          WHERE kind = 'pull_request' GROUP BY session_id
+          WHERE kind = 'pull_request' #{links} GROUP BY session_id
         ), s AS (
           SELECT * FROM unnest($15::text[], $16::float8[]) AS s(session_id, share)
         ), x AS (

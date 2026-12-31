@@ -1,6 +1,7 @@
 defmodule GearedCloud.MemberInvitationsTest do
   use GearedWeb.ConnCase, async: true
   import Geared.AccountsFixtures
+  import GearedCloud.Fixtures, only: [organization: 2]
   alias Geared.{Accounts.User, Repo}
 
   alias GearedCloud.{
@@ -9,17 +10,9 @@ defmodule GearedCloud.MemberInvitationsTest do
     MemberInvitations,
     Members,
     Membership,
-    Organization,
     Organizations,
     Storage
   }
-
-  defp organization(user, name) do
-    {:ok, request} = GearedCloud.request(%{email: user.email, organization: name}, user)
-    :ok = GearedCloud.decide(request.id, "approved", user)
-    {:ok, slug} = Organizations.reserve(request)
-    Repo.get_by!(Organization, slug: slug)
-  end
 
   setup %{conn: conn} do
     owner = user_fixture()

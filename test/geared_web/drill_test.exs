@@ -132,7 +132,7 @@ defmodule GearedWeb.DrillTest do
 
   # Agent pull request `n` of acme/web: a session links it at `linked`,
   # and it merges at `merged` (nil: still open).
-  defp linked_pr(n, linked, merged) do
+  defp linked_pr(n, linked, merged, synced_at \\ DateTime.utc_now(:second)) do
     url = "https://github.com/acme/web/pull/#{n}"
 
     Geared.Ingest.hook(
@@ -157,7 +157,7 @@ defmodule GearedWeb.DrillTest do
       additions: 10,
       opened_at: DateTime.add(linked, -7200),
       merged_at: merged,
-      synced_at: DateTime.utc_now(:second)
+      synced_at: synced_at
     })
   end
 
@@ -191,39 +191,11 @@ defmodule GearedWeb.DrillTest do
 
     # Pull request 4 has its link before the 7 days, and merged inside
     # them: a delivery of the window, and a row of its drill.
-    for {n, state, linked} <- [
-          {1, "merged", now},
-          {2, "merged", now},
-          {3, "open", now},
-          {4, "merged", before_window}
-        ] do
-      url = "https://github.com/acme/web/pull/#{n}"
-
-      Geared.Ingest.hook(
-        %{
-          "session_id" => "p#{n}",
-          "tool_use_id" => "t-p#{n}",
-          "tool_input" => %{"command" => "gh pr create --fill"},
-          "tool_response" => %{"stdout" => url}
-        },
-        %{
-          "x-geared-agent" => "claude_code",
-          "x-geared-repo" => "git@github.com:acme/web.git",
-          "x-geared-time" => "#{DateTime.to_unix(linked, :millisecond)}"
-        }
-      )
-
-      Geared.Fixtures.pull_request!(%{
-        url: url,
-        repo: "acme/web",
-        number: n,
-        state: state,
-        additions: 10,
-        opened_at: DateTime.add(linked, -7200),
-        merged_at: if(state == "merged", do: DateTime.add(now, -3600)),
-        synced_at: now
-      })
-    end
+    merged = DateTime.add(now, -3600)
+    linked_pr(1, now, merged, now)
+    linked_pr(2, now, merged, now)
+    linked_pr(3, now, nil, now)
+    linked_pr(4, before_window, merged, now)
 
     # A direct push is not a delivery.
     hook("d1", "git commit -m x", "[main a07bb86] x")

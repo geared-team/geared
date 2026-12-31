@@ -15,11 +15,7 @@ defmodule Mix.Tasks.Geared.Digest do
   @impl true
   def run(args) do
     {opts, _, _} = OptionParser.parse(args, strict: @switches)
-    # A task that only prints must not start the scheduler, which sends.
-    Mix.Task.run("app.config")
-    Application.put_env(:geared, Geared.Notify.Scheduler, enabled: false)
-    Application.put_env(:geared, Geared.Outcomes.Scheduler, enabled: false)
-    Mix.Task.run("app.start")
+    Geared.Mix.start_without_schedulers()
 
     opts[:team]
     |> Geared.Notify.digest()

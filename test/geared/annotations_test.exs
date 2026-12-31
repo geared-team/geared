@@ -15,33 +15,15 @@ defmodule Geared.AnnotationsTest do
   # one hour that ends with the Stop hook. The person is `<id>@acme.com`
   # unless `email` names one.
   defp session(id, team, cost, at, email \\ nil) do
-    resource = %{"attributes" => [attr("team.name", team)]}
-    common = [attr("session.id", id), attr("user.email", email || "#{id}@acme.com")]
-
-    Ingest.ingest("logs", %{
-      "resourceLogs" => [
-        %{
-          "resource" => resource,
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => nanos(at),
-                  "body" => %{"stringValue" => "claude_code.user_prompt"},
-                  "attributes" => common ++ [attr("prompt_length", "40")]
-                },
-                %{
-                  "timeUnixNano" => nanos(at),
-                  "body" => %{"stringValue" => "claude_code.api_request"},
-                  "attributes" =>
-                    common ++ [attr("request_id", "r-#{id}"), attr("cost_usd", "#{cost}")]
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    })
+    records(
+      id,
+      [
+        {"user_prompt", at, [{"prompt_length", "40"}]},
+        {"api_request", at, [{"request_id", "r-#{id}"}, {"cost_usd", "#{cost}"}]}
+      ],
+      team,
+      email
+    )
 
     Ingest.hook(%{"session_id" => id, "hook_event_name" => "Stop"}, %{
       "x-geared-agent" => "claude_code",
@@ -74,15 +56,13 @@ defmodule Geared.AnnotationsTest do
     })
   end
 
-  # Claude Code log records of one session of the web team, as
-  # `{name, time, attributes}`.
-  defp records(session, records) do
-    common = [attr("session.id", session), attr("user.email", "#{session}@acme.com")]
+  defp records(session, records, team \\ "web", email \\ nil) do
+    common = [attr("session.id", session), attr("user.email", email || "#{session}@acme.com")]
 
     Ingest.ingest("logs", %{
       "resourceLogs" => [
         %{
-          "resource" => %{"attributes" => [attr("team.name", "web")]},
+          "resource" => %{"attributes" => [attr("team.name", team)]},
           "scopeLogs" => [
             %{
               "logRecords" =>
@@ -139,10 +119,10 @@ defmodule Geared.AnnotationsTest do
       at = ~N[2026-11-01 10:00:00]
       {:ok, org} = Annotations.create(@admin, attrs("", at))
       {:ok, ana} = Annotations.create(@admin, Map.put(attrs("", at), "person", "Ana@acme.com"))
-      {:ok, _bo} = Annotations.create(@admin, Map.put(attrs("", at), "person", "bo@acme.com"))
+      {:ok, bo} = Annotations.create(@admin, Map.put(attrs("", at), "person", "bo@acme.com"))
 
       ids = fn access -> access |> Annotations.list() |> Enum.map(& &1.id) |> Enum.sort() end
-      assert length(ids.(%{teams: :all, visible: :all})) == 3
+      assert ids.(%{teams: :all, visible: :all}) == Enum.sort([org.id, ana.id, bo.id])
       assert ids.(%{teams: :all, visible: ["ana@acme.com"]}) == Enum.sort([org.id, ana.id])
 
       assert [%{id: id}] = Annotations.for_person(%{teams: :all, visible: :all}, "ana@ACME.com")
@@ -158,8 +138,8 @@ defmodule Geared.AnnotationsTest do
 
       # The charts mark a change for one person only on the charts of that person.
       window = %{since: ~U[2026-10-30 00:00:00Z], until: ~U[2026-11-05 00:00:00Z], teams: :all}
-      assert length(Annotations.markers(window, "day")) == 1
-      assert length(Annotations.markers(Map.put(window, :person, "ana@acme.com"), "day")) == 2
+      assert [_] = Annotations.markers(window, "day")
+      assert [_, _] = Annotations.markers(Map.put(window, :person, "ana@acme.com"), "day")
     end
   end
 

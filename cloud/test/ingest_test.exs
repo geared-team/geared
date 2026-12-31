@@ -52,36 +52,45 @@ defmodule GearedCloud.IngestTest do
         end
       end)
 
+    {:ok, public, _} = Accounts.create_ingest_token(nil, %{name: "original"})
     set_limit.(1)
     opened = post(log_in_user(conn, owner), ~p"/o/#{slug}/open")
     {:ok, view, _} = live(opened, ~p"/setup/organization")
     assert has_element?(view, "#organization-ingest", "0 of 1")
 
+    # The LiveView and the HTTP client share the sandbox connection.
+    ingest = fn token, path, data ->
+      Tenant.select(nil)
+      post_data(conn, token, path, data)
+    end
+
+    Tenant.select(nil)
     token_request = build_conn() |> put_req_header("authorization", "Bearer " <> first)
     assert GearedWeb.IngestAuth.call(token_request, limit: 0).status == 429
     render_click(element(view, "#refresh-organization"))
     refute has_element?(view, "#organization-ingest-alert")
 
-    assert post_data(conn, first, ~p"/v1/logs", request_log("first")).status == 200
+    assert ingest.(first, ~p"/v1/logs", request_log("first")).status == 200
     render_click(element(view, "#refresh-organization"))
     assert has_element?(view, "#organization-ingest-alert", "reached")
     refute has_element?(view, "#organization-ingest-alert", "429")
+
+    assert ingest.(public, ~p"/v1/logs", request_log("public")).status == 200
+    assert Repo.one!(Event).attributes["session.id"] == "public"
+
     hook = %{"session_id" => "second", "hook_event_name" => "Stop"}
-    blocked = post_data(conn, second, ~p"/v1/hooks", hook)
+    blocked = ingest.(second, ~p"/v1/hooks", hook)
     assert blocked.status == 429
     assert [seconds] = get_resp_header(blocked, "retry-after")
     assert String.to_integer(seconds) in 1..60
     assert Tenant.run(id, fn -> Repo.aggregate(Event, :count) end) == 1
-
-    {:ok, public, _} = Accounts.create_ingest_token(nil, %{name: "original"})
-    assert post_data(conn, public, ~p"/v1/logs", request_log("public")).status == 200
 
     set_limit.(3)
     send(view.pid, :refresh_quota)
     assert has_element?(view, "#organization-ingest", "2 of 3")
     assert has_element?(view, "#organization-ingest-alert", "HTTP 429 for 1 request")
     refute has_element?(view, "#organization-ingest-alert", "reached")
-    assert post_data(conn, second, ~p"/v1/hooks", hook).status == 200
+    assert ingest.(second, ~p"/v1/hooks", hook).status == 200
     assert Tenant.run(id, fn -> Repo.aggregate(Event, :count) end) == 2
 
     {:ok, request} = GearedCloud.request(%{organization: "Other", email: owner.email}, owner)

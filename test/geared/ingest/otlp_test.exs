@@ -9,7 +9,7 @@ defmodule Geared.Ingest.OtlpTest do
   test "flattens metric data points and merges resource attributes into them" do
     points = Otlp.metric_points(otlp("claude_metrics"))
 
-    assert length(points) == 8
+    assert Enum.count(points) == 8
     cost = Enum.find(points, &(&1.name == "claude_code.cost.usage"))
 
     assert cost.value == 0.0069684199999999995

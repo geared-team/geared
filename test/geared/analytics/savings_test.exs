@@ -1,37 +1,14 @@
 defmodule Geared.Analytics.SavingsTest do
   use Geared.DataCase, async: true
 
+  import Geared.Fixtures, only: [log: 4]
+
   alias Geared.Ingest
   alias Geared.Analytics.Savings
 
   # List prices per million tokens (config/config.exs):
   # claude-opus-5-5:   $4 input, $0.20 cache read, $20 output, $5 cache write
   # claude-sonnet-5-5: $2 input, $0.10 cache read, $10 output, $2.50 cache write
-
-  defp attr(k, v), do: %{"key" => to_string(k), "value" => %{"stringValue" => to_string(v)}}
-  defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
-
-  defp log(name, session, at, attrs) do
-    Ingest.ingest("logs", %{
-      "resourceLogs" => [
-        %{
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => nanos(at),
-                  "body" => %{"stringValue" => name},
-                  "attributes" => [
-                    attr("session.id", session) | Enum.map(attrs, fn {k, v} -> attr(k, v) end)
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    })
-  end
 
   defp request(session, at, attrs) do
     defaults = [

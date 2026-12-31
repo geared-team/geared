@@ -77,10 +77,8 @@ defmodule Geared.Analytics.Timeline do
   end
 
   defp result(filters, bucket, items, none) do
-    counts = Enum.frequencies_by(items, &{&1.key, &1.bucket})
-
     first =
-      Enum.reduce(counts, %{}, fn {{key, b}, _}, acc ->
+      Enum.reduce(items, %{}, fn %{key: key, bucket: b}, acc ->
         Map.update(acc, key, b, &Enum.min([&1, b], NaiveDateTime))
       end)
 

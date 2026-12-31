@@ -145,18 +145,15 @@ defmodule Geared.Activity.Prices do
 
   defp quote_text(v), do: "'" <> String.replace(v, "'", "''") <> "'"
 
+  @context_tokens ~w(input_tokens cache_read_tokens cache_creation_tokens)
+
   @doc """
   The join of the events `e` with the price CTE `p` (`sql/0`): the price of
   the model of each request at its time. Only a request reads its model,
   so the join does not read the data of the other events.
   """
   def join_sql(e, p) do
-    length =
-      Enum.map_join(
-        ~w(input_tokens cache_read_tokens cache_creation_tokens),
-        " + ",
-        &count_sql(e, &1)
-      )
+    length = Enum.map_join(@context_tokens, " + ", &count_sql(e, &1))
 
     """
     LEFT JOIN #{p} ON #{p}.model = CASE WHEN #{e}.kind = 'request' THEN #{e}.data->>'model' END
@@ -276,8 +273,7 @@ defmodule Geared.Activity.Prices do
     date = if is_struct(at, DateTime), do: DateTime.to_date(at), else: at
     speed = tokens["speed"] || "normal"
 
-    size =
-      Enum.sum_by(~w(input_tokens cache_read_tokens cache_creation_tokens), &(tokens[&1] || 0))
+    size = Enum.sum_by(@context_tokens, &(tokens[&1] || 0))
 
     with p when is_map(p) <- price_on(model, date),
          r when is_map(r) <-

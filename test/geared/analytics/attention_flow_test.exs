@@ -189,7 +189,7 @@ defmodule Geared.Analytics.AttentionFlowTest do
       sessions = column(chart, 2)
       assert_in_delta minutes(sessions["delivered"]), 6.5, 1.0e-6
       assert_in_delta minutes(sessions["none"]), 1.5, 1.0e-6
-      assert length(chart.columns) == 3
+      assert [_, _, _] = chart.columns
 
       assert_in_delta minutes(flow.band[300]), 8.0, 1.0e-6
       assert_in_delta minutes(flow.band[900]), 15.0, 1.0e-6

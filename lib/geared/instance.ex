@@ -49,8 +49,7 @@ defmodule Geared.Instance do
   def download_url(uri), do: overrides().base_url || current().base_url || origin(uri)
 
   def server_url(uri) do
-    overrides().ingest_url || current().ingest_url || overrides().base_url ||
-      current().base_url || origin(uri)
+    overrides().ingest_url || current().ingest_url || download_url(uri)
   end
 
   def origin(uri) do
@@ -65,7 +64,7 @@ defmodule Geared.Instance do
 
     row
     |> cast(attrs, editable)
-    |> validate_length(:name, max: 80)
+    |> validate_length(:name, max: 80, count: :graphemes)
     |> validate_format(:name, ~r/\A[^[:cntrl:]]+\z/)
     |> validate_address(:base_url)
     |> validate_address(:ingest_url)
@@ -80,7 +79,7 @@ defmodule Geared.Instance do
   defp validate_address(changeset, key) do
     changeset
     |> update_change(key, fn value -> if value, do: String.trim_trailing(value, "/") end)
-    |> validate_length(key, max: 255)
+    |> validate_length(key, max: 255, count: :graphemes)
     |> validate_change(key, fn field, value ->
       uri = URI.parse(value)
 

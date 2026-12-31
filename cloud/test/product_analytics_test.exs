@@ -102,7 +102,7 @@ defmodule GearedCloud.ProductAnalyticsTest do
         id
       end
 
-    assert length(Enum.uniq(ids)) == 2
+    assert [_, _] = Enum.uniq(ids)
   end
 
   test "a reconnect skips the current screen but tracks the next tab", %{user: user} do

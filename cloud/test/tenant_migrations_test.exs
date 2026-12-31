@@ -80,8 +80,11 @@ defmodule GearedCloud.TenantMigrationsTest do
     suspended = provision("suspended")
     Repo.update!(change(suspended, suspended_at: DateTime.utc_now(:second)))
 
+    # The public migration, tenant upgrade and retry each compile the same file.
     File.write!(Path.join(dir, "#{@version}_add_test_column.exs"), """
-    defmodule GearedCloud.AddTestColumn do
+    module = Module.concat(GearedCloud, "AddTestColumn\#{System.unique_integer([:positive])}")
+
+    defmodule module do
       use Ecto.Migration
 
       def up do

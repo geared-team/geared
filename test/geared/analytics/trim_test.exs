@@ -6,6 +6,15 @@ defmodule Geared.Analytics.TrimTest do
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
+  defp last_hour do
+    %{
+      since: DateTime.add(DateTime.utc_now(), -3600),
+      until: DateTime.utc_now(),
+      teams: :all,
+      agent: nil
+    }
+  end
+
   defp tool_results(tool, calls, failures) do
     records =
       for i <- 1..calls do
@@ -28,12 +37,7 @@ defmodule Geared.Analytics.TrimTest do
     tool_results("WebFetch", 30, 6)
     tool_results("Read", 5, 3)
 
-    filters = %{
-      since: DateTime.add(DateTime.utc_now(), -3600),
-      until: DateTime.utc_now(),
-      teams: :all,
-      agent: nil
-    }
+    filters = last_hour()
 
     findings = Analytics.findings(filters)
     ids = Enum.map(findings, & &1.id)
@@ -105,12 +109,7 @@ defmodule Geared.Analytics.TrimTest do
   test "an allow rule opens the permissions page, and for a person the sessions of the approvals" do
     approvals("Edit", 6, "ana@acme.dev")
 
-    filters = %{
-      since: DateTime.add(DateTime.utc_now(), -3600),
-      until: DateTime.utc_now(),
-      teams: :all,
-      agent: nil
-    }
+    filters = last_hour()
 
     link = fn filters ->
       filters
@@ -133,12 +132,7 @@ defmodule Geared.Analytics.TrimTest do
     tool_results("WebFetch", 40, 12)
     tool_results("Task", 20, 4)
 
-    filters = %{
-      since: DateTime.add(DateTime.utc_now(), -3600),
-      until: DateTime.utc_now(),
-      teams: :all,
-      agent: nil
-    }
+    filters = last_hour()
 
     findings = Analytics.findings(filters)
     focus = Trim.focus(findings)

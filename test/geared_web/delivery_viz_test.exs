@@ -35,7 +35,7 @@ defmodule GearedWeb.DeliveryVizTest do
       laid = DeliveryViz.lanes(people, changes, team_of)
 
       assert laid.kind == :people
-      assert length(laid.lanes) == 25
+      assert Enum.count(laid.lanes) == 25
       assert laid.groups?
       # api has 2 merges, web 1, so api comes first, its busiest person first.
       assert hd(laid.lanes).label == "p1@acme.dev"
@@ -83,7 +83,7 @@ defmodule GearedWeb.DeliveryVizTest do
       laid = DeliveryViz.lanes(people(26), changes, nil)
 
       assert laid.kind == :people
-      assert length(laid.lanes) == 25
+      assert Enum.count(laid.lanes) == 25
       # The rest is 2 people. The "No person" lane is shown, so it is not in `more`.
       assert laid.more == 2
       refute laid.groups?
@@ -165,7 +165,7 @@ defmodule GearedWeb.DeliveryVizTest do
       assert DeliveryViz.size_class(nil) == :unknown
 
       radii = Enum.map(0..3, &DeliveryViz.radius/1)
-      assert radii == Enum.sort(radii) and length(Enum.uniq(radii)) == 4
+      assert radii == Enum.sort(Enum.uniq(radii))
 
       assert DeliveryViz.lines(%{additions: 30, deletions: 12}) == 42
       assert DeliveryViz.lines(%{additions: nil, deletions: 12}) == nil
@@ -202,7 +202,7 @@ defmodule GearedWeb.DeliveryVizTest do
       [lane] = html |> LazyHTML.query("rect[class*='hover:fill-foreground']") |> Enum.to_list()
       {top, bottom} = {num(lane, "y"), num(lane, "y") + num(lane, "height")}
       dots = html |> LazyHTML.query("circle[style]") |> Enum.to_list()
-      assert length(dots) == 200
+      assert Enum.count(dots) == 200
 
       for dot <- dots do
         {cy, r} = {num(dot, "cy"), num(dot, "r")}
@@ -250,9 +250,11 @@ defmodule GearedWeb.DeliveryVizTest do
   end
 
   describe "cost_dots/1" do
-    defp render_dots(n) do
-      changes = for i <- 1..n, do: change(i, "a@acme.dev", "claude_code", 1.0 + rem(i, 7))
+    defp changes(n) do
+      for i <- 1..n, do: change(i, "a@acme.dev", "claude_code", 1.0 + rem(i, 7))
+    end
 
+    defp render_dots(changes) do
       render_component(&DeliveryViz.cost_dots/1,
         id: "dots",
         changes: changes,
@@ -264,27 +266,47 @@ defmodule GearedWeb.DeliveryVizTest do
     end
 
     test "up to 600 changes, each change is a dot" do
-      html = render_dots(600)
+      html = render_dots(changes(600))
       assert html |> LazyHTML.query("circle[fill-opacity='0.8']") |> Enum.count() == 600
       assert html |> LazyHTML.query("path[stroke-linecap='round']") |> Enum.count() == 0
     end
 
     test "a change that cost nothing sits on the floor of the axis" do
       html =
-        render_component(&DeliveryViz.cost_dots/1,
-          id: "zero",
-          changes: [change(1, "a@acme.dev", "claude_code", 0.0)],
-          since: ~N[2026-11-01 00:00:00],
-          until: ~N[2026-11-30 00:00:00],
-          bucket: "week"
-        )
-        |> LazyHTML.from_fragment()
+        render_dots([
+          change(1, "a", "claude_code", 0.0),
+          change(2, "a", "claude_code", 0.01),
+          change(3, "a", "claude_code", 1.0)
+        ])
 
-      assert html |> LazyHTML.query("circle[fill-opacity='0.8']") |> Enum.count() == 1
+      [zero, cent, dollar] =
+        html |> LazyHTML.query("circle[fill-opacity='0.8']") |> Enum.map(&num(&1, "cy"))
+
+      assert zero == cent
+      assert cent > dollar
+    end
+
+    test "the line joins consecutive weekly averages" do
+      html =
+        render_dots([
+          change(1, "a", "claude_code", 1.0, ~N[2026-11-03 12:00:00]),
+          change(2, "a", "claude_code", 4.0, ~N[2026-11-10 12:00:00]),
+          change(3, "a", "claude_code", 2.0, ~N[2026-11-17 12:00:00])
+        ])
+
+      [first, middle, last] =
+        html |> LazyHTML.query("circle[stroke-width='1.5']") |> Enum.map(&num(&1, "cx"))
+
+      assert first < middle and middle < last
+
+      assert for(
+               line <- LazyHTML.query(html, "line[stroke-dasharray]"),
+               do: {num(line, "x1"), num(line, "x2")}
+             ) == [{first, middle}, {middle, last}]
     end
 
     test "above 600 changes, the dots are paths" do
-      html = render_dots(601)
+      html = render_dots(changes(601))
       assert html |> LazyHTML.query("circle[fill-opacity='0.8']") |> Enum.count() == 0
       assert html |> LazyHTML.query("path[stroke-linecap='round']") |> Enum.count() > 0
     end

@@ -154,13 +154,7 @@ defmodule GearedWeb.DateRange do
 
     if Date.compare(to, range.today) != :gt and
          (is_nil(range.first) or Date.compare(to, range.first) != :lt) do
-      params =
-        Map.merge(Map.drop(range.query, @range_keys), %{
-          "from" => Date.to_iso8601(from),
-          "to" => Date.to_iso8601(to)
-        })
-
-      range.path <> "?" <> URI.encode_query(params)
+      custom_path(range, from, to)
     end
   end
 
@@ -422,8 +416,15 @@ defmodule GearedWeb.DateRange do
   def query(%{key: key}), do: %{range: key}
 
   @doc "The link of a preset key on the current page. The other parameters stay."
-  def preset_path(%{path: path, query: query}, key) do
-    path <> "?" <> URI.encode_query(query |> Map.drop(@range_keys) |> Map.put("range", key))
+  def preset_path(range, key), do: range_path(range, %{"range" => key})
+
+  defp custom_path(range, from, to) do
+    range_path(range, %{"from" => Date.to_iso8601(from), "to" => Date.to_iso8601(to)})
+  end
+
+  defp range_path(range, params) do
+    query = range.query |> Map.drop(@range_keys) |> Map.merge(params)
+    range.path <> "?" <> URI.encode_query(query)
   end
 
   @doc """
@@ -452,7 +453,7 @@ defmodule GearedWeb.DateRange do
           {key, label, n} when is_integer(n) and n > days ->
             {key, "Show the last #{String.downcase(label)}"}
 
-          {"all", _, _} when range.key != "all" ->
+          {"all", _, _} ->
             {"all", "Show all time"}
 
           _preset ->
@@ -463,15 +464,9 @@ defmodule GearedWeb.DateRange do
       newest && Date.before?(newest, range.from) ->
         from = Date.add(newest, 1 - days)
 
-        query =
-          range.query
-          |> Map.drop(@range_keys)
-          |> Map.merge(%{"from" => Date.to_iso8601(from), "to" => Date.to_iso8601(newest)})
-
         words = if days == 1, do: "the day", else: "the #{days} days to"
 
-        {"Show #{words} #{Calendar.strftime(newest, "%b %-d")}",
-         range.path <> "?" <> URI.encode_query(query)}
+        {"Show #{words} #{Calendar.strftime(newest, "%b %-d")}", custom_path(range, from, newest)}
 
       longer ->
         {key, label} = longer

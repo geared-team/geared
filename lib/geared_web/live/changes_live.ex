@@ -875,7 +875,7 @@ defmodule GearedWeb.ChangesLive do
 
   defp tick(:ratio, v), do: :erlang.float_to_binary(v * 1.0, decimals: 2)
   defp tick(:usd, v), do: "$#{round(v)}"
-  defp tick(:share, v), do: "#{round(v * 100)}%"
+  defp tick(:share, v), do: Metrics.percent(v)
 
   defp effect(_unit, nil), do: "–"
 
@@ -911,19 +911,14 @@ defmodule GearedWeb.ChangesLive do
 
   defp rollout_text(%{rollout_kind: "config", rollout_name: n}), do: "the configuration #{n}"
 
-  defp used_text(%{rollout_kind: "skill", rollout_name: n}), do: "used the skill #{n}"
-  defp used_text(%{rollout_kind: "model", rollout_name: n}), do: "used the model #{n}"
-
-  defp used_text(%{rollout_kind: "rule"} = a),
-    do: "had decisions under the rule #{rule_text(a.rollout_name, a.rollout_command)}"
-
-  defp used_text(%{rollout_kind: "config", rollout_name: n}),
-    do: "started a session with the configuration #{n}"
+  defp used_text(%{rollout_kind: "rule"} = a), do: "had decisions under " <> rollout_text(a)
+  defp used_text(%{rollout_kind: "config"} = a), do: "started a session with " <> rollout_text(a)
+  defp used_text(a), do: "used " <> rollout_text(a)
 
   defp reach_text(%{users: users, active: 0}), do: "#{users} of 0 people"
 
   defp reach_text(%{users: users, active: active}),
-    do: "#{users} of #{active} people, #{round(users / active * 100)}%"
+    do: "#{users} of #{active} people, #{Metrics.percent(users / active)}"
 
   defp points_text(%{before: b, after: a}),
     do: change_text({:points, (a.users / a.active - b.users / b.active) * 100})

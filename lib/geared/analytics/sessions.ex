@@ -2,6 +2,7 @@ defmodule Geared.Analytics.Sessions do
   @moduledoc "The timeline of one session, for the session page."
 
   import Ecto.Query
+  import Geared.Analytics.Fragments, only: [delta: 0, team_sql: 1, tokens_sql: 1]
   import Geared.Analytics.Query
   alias Geared.{Analytics, Repo}
   alias Geared.Activity.{Event, MetricPoint, Prices, SessionFacts}

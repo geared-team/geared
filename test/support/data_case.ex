@@ -1,17 +1,6 @@
 defmodule Geared.DataCase do
   @moduledoc """
-  This module defines the setup for tests requiring
-  access to the application's data layer.
-
-  You may define functions here to be used as helpers in
-  your tests.
-
-  Finally, if the test case interacts with the database,
-  we enable the SQL sandbox, so changes done to the database
-  are reverted at the end of every test. If you are using
-  PostgreSQL, you can even run database tests asynchronously
-  by setting `use Geared.DataCase, async: true`, although
-  this option is not recommended for other databases.
+  The SQL sandbox rolls back each test transaction.
 
   An async module that inserts pull requests or session contexts (a hook
   with `geared_context`) sets `group: :shared_keys`. Async tests share

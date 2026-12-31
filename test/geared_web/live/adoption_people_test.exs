@@ -79,7 +79,11 @@ defmodule GearedWeb.AdoptionPeopleTest do
 
     {:ok, view, _} = live(conn, ~p"/adoption")
     assert has_element?(view, "#habit-none-tried", "2")
-    assert length(row_ids(view)) == 3
+
+    all =
+      ~w(person-numbers-ana@acme.dev person-numbers-bo@acme.dev person-numbers-redacted-user.email)
+
+    assert Enum.sort(row_ids(view)) == all
 
     view |> element("#habit-none-tried") |> render_click()
     assert_patch(view, "/adoption?stage=tried")
@@ -92,7 +96,7 @@ defmodule GearedWeb.AdoptionPeopleTest do
     assert has_element?(view, "#stage-redacted-user\\.email", "Not started")
 
     view |> element("#people-filter-clear") |> render_click()
-    assert length(row_ids(view)) == 3
+    assert Enum.sort(row_ids(view)) == all
   end
 
   test "a stage list has the people without a session in the range", %{conn: conn} do

@@ -5,30 +5,30 @@ defmodule GearedWeb.HomeLiveTest do
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
 
-  setup do
+  defp ingest_logs(records) do
     Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [
         %{
           "resource" => %{"attributes" => [attr("team.name", "platform")]},
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => "#{System.os_time(:nanosecond)}",
-                  "body" => %{"stringValue" => "claude_code.api_request"},
-                  "attributes" => [
-                    attr("session.id", "s1"),
-                    attr("user.email", "ana@acme.dev"),
-                    attr("request_id", "r1"),
-                    attr("cost_usd", "2.5")
-                  ]
-                }
-              ]
-            }
-          ]
+          "scopeLogs" => [%{"logRecords" => records}]
         }
       ]
     })
+  end
+
+  setup do
+    ingest_logs([
+      %{
+        "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+        "body" => %{"stringValue" => "claude_code.api_request"},
+        "attributes" => [
+          attr("session.id", "s1"),
+          attr("user.email", "ana@acme.dev"),
+          attr("request_id", "r1"),
+          attr("cost_usd", "2.5")
+        ]
+      }
+    ])
 
     :ok
   end
@@ -130,32 +130,21 @@ defmodule GearedWeb.HomeLiveTest do
 
   test "the cost answer and the cost flow show the same token cost", %{conn: conn} do
     # Codex reports more cached tokens than input tokens.
-    Geared.Ingest.ingest("logs", %{
-      "resourceLogs" => [
-        %{
-          "resource" => %{"attributes" => [attr("team.name", "platform")]},
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => "#{System.os_time(:nanosecond)}",
-                  "body" => %{"stringValue" => "codex.sse_event"},
-                  "attributes" => [
-                    attr("conversation.id", "c1"),
-                    attr("user.email", "ana@acme.dev"),
-                    attr("event.kind", "response.completed"),
-                    attr("model", "gpt-5.6-terra"),
-                    attr("input_token_count", "1000"),
-                    attr("cached_token_count", "51000"),
-                    attr("output_token_count", "0")
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    })
+    ingest_logs([
+      %{
+        "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+        "body" => %{"stringValue" => "codex.sse_event"},
+        "attributes" => [
+          attr("conversation.id", "c1"),
+          attr("user.email", "ana@acme.dev"),
+          attr("event.kind", "response.completed"),
+          attr("model", "gpt-5.6-terra"),
+          attr("input_token_count", "1000"),
+          attr("cached_token_count", "51000"),
+          attr("output_token_count", "0")
+        ]
+      }
+    ])
 
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, "#total-spend-value", "$2.51")
@@ -171,30 +160,18 @@ defmodule GearedWeb.HomeLiveTest do
     common = [attr("session.id", id), attr("user.email", "#{id}@acme.dev")]
     nanos = &"#{DateTime.to_unix(&1, :nanosecond)}"
 
-    Geared.Ingest.ingest("logs", %{
-      "resourceLogs" => [
-        %{
-          "resource" => %{"attributes" => [attr("team.name", "platform")]},
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => nanos.(at),
-                  "body" => %{"stringValue" => "claude_code.user_prompt"},
-                  "attributes" => common ++ [attr("prompt_length", "40")]
-                },
-                %{
-                  "timeUnixNano" => nanos.(DateTime.add(at, 60)),
-                  "body" => %{"stringValue" => "claude_code.api_request"},
-                  "attributes" =>
-                    common ++ [attr("request_id", "r-#{id}"), attr("cost_usd", cost)]
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    })
+    ingest_logs([
+      %{
+        "timeUnixNano" => nanos.(at),
+        "body" => %{"stringValue" => "claude_code.user_prompt"},
+        "attributes" => common ++ [attr("prompt_length", "40")]
+      },
+      %{
+        "timeUnixNano" => nanos.(DateTime.add(at, 60)),
+        "body" => %{"stringValue" => "claude_code.api_request"},
+        "attributes" => common ++ [attr("request_id", "r-#{id}"), attr("cost_usd", cost)]
+      }
+    ])
 
     Geared.Ingest.hook(%{"session_id" => id, "hook_event_name" => "Stop"}, %{
       "x-geared-agent" => "claude_code",
@@ -305,14 +282,7 @@ defmodule GearedWeb.HomeLiveTest do
         }
       end
 
-    Geared.Ingest.ingest("logs", %{
-      "resourceLogs" => [
-        %{
-          "resource" => %{"attributes" => [attr("team.name", "platform")]},
-          "scopeLogs" => [%{"logRecords" => records}]
-        }
-      ]
-    })
+    ingest_logs(records)
 
     Geared.AccountsFixtures.team_fixture("platform")
     {:ok, team, _html} = live(conn, ~p"/?range=30d&team=platform")
@@ -370,29 +340,18 @@ defmodule GearedWeb.HomeLiveTest do
   end
 
   test "the waste on the delivery page links to its sessions", %{conn: conn} do
-    Geared.Ingest.ingest("logs", %{
-      "resourceLogs" => [
-        %{
-          "resource" => %{"attributes" => [attr("team.name", "platform")]},
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => "#{System.os_time(:nanosecond)}",
-                  "body" => %{"stringValue" => "claude_code.tool_result"},
-                  "attributes" => [
-                    attr("session.id", "s1"),
-                    attr("tool_name", "Edit"),
-                    attr("success", "true"),
-                    attr("tool_use_id", "t1")
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    })
+    ingest_logs([
+      %{
+        "timeUnixNano" => "#{System.os_time(:nanosecond)}",
+        "body" => %{"stringValue" => "claude_code.tool_result"},
+        "attributes" => [
+          attr("session.id", "s1"),
+          attr("tool_name", "Edit"),
+          attr("success", "true"),
+          attr("tool_use_id", "t1")
+        ]
+      }
+    ])
 
     {:ok, view, _html} = live(conn, ~p"/delivery")
     assert has_element?(view, "#delivery-waste", "$2.50")

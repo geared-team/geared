@@ -258,9 +258,11 @@ defmodule GearedWeb.Anatomy do
     first = hd(items).s
     last = items |> Enum.map(& &1.f) |> Enum.max(DateTime)
 
-    "#{lane.label}: #{length(items)} marks over #{SessionAnatomy.duration(DateTime.diff(last, first, :millisecond))}. " <>
+    count = length(items)
+
+    "#{lane.label}: #{count} marks over #{SessionAnatomy.duration(DateTime.diff(last, first, :millisecond))}. " <>
       (items |> Enum.take(3) |> Enum.map_join("; ", & &1.title)) <>
-      if(length(items) > 3, do: "; …", else: "")
+      if(count > 3, do: "; …", else: "")
   end
 
   @steps [

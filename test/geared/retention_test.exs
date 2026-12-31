@@ -11,27 +11,22 @@ defmodule Geared.RetentionTest do
   defp nanos(t), do: "#{DateTime.to_unix(t, :nanosecond)}"
 
   defp request(at) do
-    Ingest.ingest("logs", %{
-      "resourceLogs" => [
-        %{
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => nanos(at),
-                  "body" => %{"stringValue" => "claude_code.api_request"},
-                  "attributes" => [
-                    attr("session.id", @session),
-                    attr("request_id", "r-#{DateTime.to_unix(at)}"),
-                    attr("cost_usd", 0.5)
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    })
+    log(at, "api_request", [
+      attr("request_id", "r-#{DateTime.to_unix(at)}"),
+      attr("cost_usd", 0.5)
+    ])
+  end
+
+  defp prompt(at), do: log(at, "user_prompt", [attr("prompt_length", 40)])
+
+  defp log(at, name, attrs) do
+    record = %{
+      "timeUnixNano" => nanos(at),
+      "body" => %{"stringValue" => "claude_code.#{name}"},
+      "attributes" => [attr("session.id", @session) | attrs]
+    }
+
+    Ingest.ingest("logs", %{"resourceLogs" => [%{"scopeLogs" => [%{"logRecords" => [record]}]}]})
   end
 
   defp human_seconds(at) do
@@ -74,26 +69,6 @@ defmodule Geared.RetentionTest do
     from(r in table, select: r.time, order_by: r.time) |> Repo.all()
   end
 
-  defp prompt(at) do
-    Ingest.ingest("logs", %{
-      "resourceLogs" => [
-        %{
-          "scopeLogs" => [
-            %{
-              "logRecords" => [
-                %{
-                  "timeUnixNano" => nanos(at),
-                  "body" => %{"stringValue" => "claude_code.user_prompt"},
-                  "attributes" => [attr("session.id", @session), attr("prompt_length", 40)]
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    })
-  end
-
   test "a refresh at the retention limit cuts a span over the limit, so the spans do not overlap" do
     {:ok, _} = Retention.save_setting(%{"raw_days" => "40"})
     limit = Geared.Rollups.retention_limit()
@@ -116,7 +91,7 @@ defmodule Geared.RetentionTest do
         [@session]
       ).rows
 
-    assert length(spans) >= 2
+    assert [_, _ | _] = spans
 
     for [[_, f], [s, _]] <- Enum.chunk_every(spans, 2, 1, :discard) do
       assert NaiveDateTime.compare(s, f) != :lt

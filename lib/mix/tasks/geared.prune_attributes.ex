@@ -14,10 +14,7 @@ defmodule Mix.Tasks.Geared.PruneAttributes do
 
   @impl true
   def run(_args) do
-    Mix.Task.run("app.config")
-    Application.put_env(:geared, Geared.Notify.Scheduler, enabled: false)
-    Application.put_env(:geared, Geared.Outcomes.Scheduler, enabled: false)
-    Mix.Task.run("app.start")
+    Geared.Mix.start_without_schedulers()
 
     counts = Geared.Ingest.prune_stored()
 

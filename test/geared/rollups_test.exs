@@ -499,7 +499,7 @@ defmodule Geared.RollupsTest do
     refute Rollups.status().pending?
 
     after_hours = addresses.("session_hours", "hour")
-    assert length(after_hours) == 7
+    assert Enum.count(after_hours) == 7
     assert before_hours -- after_hours == [Enum.at(before_hours, 4), Enum.at(before_hours, 6)]
     assert Enum.take(before_turns, 3) == Enum.take(addresses.("session_turns", "started_at"), 3)
 

@@ -32,28 +32,22 @@ defmodule Geared.Annotations do
   for the changes for one person), newest first, with `local_at`, the
   time in the dashboard time zone.
   """
-  def list(access) do
-    access.teams
-    |> visible()
-    |> people(access.visible)
-    |> local()
-    |> Repo.all()
-  end
+  def list(access), do: access |> listing() |> Repo.all()
 
   @doc """
   The changes for `person` (without case) that the access filters let in,
   newest first.
   """
   def for_person(access, person) do
-    access.teams
-    |> visible()
-    |> people(access.visible)
+    access
+    |> listing()
     |> where([a], fragment("lower(?)", a.person) == ^String.downcase(person))
-    |> local()
     |> Repo.all()
   end
 
-  defp local(query) do
+  defp listing(access) do
+    query = access.teams |> visible() |> people(access.visible)
+
     from(a in query,
       order_by: [desc: a.at, desc: a.id],
       select_merge: %{

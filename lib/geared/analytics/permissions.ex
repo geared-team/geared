@@ -61,8 +61,8 @@ defmodule Geared.Analytics.Permissions do
 
   `waited` counts the prompts with a wait, `wait_seconds` sums their
   waits and `median_seconds` is their median, nil without a wait. `long`
-  counts the waits over #{div(Geared.Analytics.Timing.away(), 60)} minutes,
-  a person away from the desk, which the total keeps.
+  counts waits above the threshold from `Geared.Analytics.Timing.away/0`.
+  The total includes these waits.
 
   The wait is inside a turn: the agent stops in the middle of its work.
   So it is part of Agent running in `Geared.Analytics.Timing`, not of the

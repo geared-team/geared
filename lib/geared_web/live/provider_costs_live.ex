@@ -1,6 +1,7 @@
 defmodule GearedWeb.ProviderCostsLive do
   use GearedWeb, :live_view
 
+  alias Geared.Billing.Report
   alias Geared.Integrations
 
   @impl true
@@ -16,38 +17,21 @@ defmodule GearedWeb.ProviderCostsLive do
   def handle_params(params, _uri, socket) do
     today = Date.utc_today()
 
-    first =
-      case parse_month(params["month"]) do
-        {:ok, date} when date.year >= 2020 ->
-          if Date.after?(date, today), do: Date.beginning_of_month(today), else: date
-
-        _ ->
-          Date.beginning_of_month(today)
-      end
-
+    first = selected_month(params["month"], today)
     last = Enum.min([Date.add(today, -1), Date.end_of_month(first)], Date)
     actor = socket.assigns.current_scope.user
+    providers = Integrations.providers()
 
     socket =
-      assign(socket, first: first, last: last, today: today, providers: Integrations.providers())
+      assign(socket, first: first, last: last, today: today, providers: providers)
 
     socket =
-      Enum.reduce(Integrations.providers(), socket, fn {provider, _}, socket ->
+      Enum.reduce(providers, socket, fn {provider, _}, socket ->
         assign_async(
           socket,
           provider,
           Geared.Tenant.wrap(fn ->
-            result =
-              case if(Date.before?(last, first),
-                     do: {:ok, []},
-                     else: Integrations.cost_report(actor, provider, first, last)
-                   ) do
-                {:ok, []} -> :empty
-                {:ok, rows} -> summarize(rows)
-                {:error, reason} -> reason
-              end
-
-            {:ok, %{provider => result}}
+            {:ok, %{provider => report(actor, provider, first, last)}}
           end),
           reset: true
         )
@@ -56,8 +40,21 @@ defmodule GearedWeb.ProviderCostsLive do
     {:noreply, socket}
   end
 
-  defp summarize(rows) do
-    rows |> Enum.group_by(& &1.unit) |> Enum.map(fn {unit, group} -> {unit, totals(group)} end)
+  defp report(actor, provider, first, last) do
+    if Date.before?(last, first) do
+      :empty
+    else
+      case Integrations.cost_report(actor, provider, first, last) do
+        {:ok, []} ->
+          :empty
+
+        {:ok, rows} ->
+          Report.summarize(rows)
+
+        {:error, reason} ->
+          reason
+      end
+    end
   end
 
   defp display(:usd, amount), do: usd(amount) <> " USD"
@@ -65,20 +62,15 @@ defmodule GearedWeb.ProviderCostsLive do
   defp display(:credits, amount),
     do: Decimal.to_string(Decimal.normalize(amount), :normal) <> " credits"
 
-  defp totals(rows) do
-    totals =
-      Enum.reduce(rows, %{}, fn row, totals ->
-        Map.update(totals, row.category, row.amount, &Decimal.add(&1, row.amount))
-      end)
-
-    %{
-      total: Enum.reduce(Map.values(totals), Decimal.new(0), &Decimal.add/2),
-      categories: Enum.sort_by(totals, &elem(&1, 1), {:desc, Decimal})
-    }
+  defp selected_month(month, today) do
+    with true <- is_binary(month),
+         {:ok, date} when date.year >= 2020 <- Date.from_iso8601(month <> "-01"),
+         false <- Date.after?(date, today) do
+      date
+    else
+      _ -> Date.beginning_of_month(today)
+    end
   end
-
-  defp parse_month(month) when is_binary(month), do: Date.from_iso8601(month <> "-01")
-  defp parse_month(_), do: :error
 
   defp month_path(first, shift) do
     month = Calendar.strftime(Date.shift(first, month: shift), "%Y-%m")

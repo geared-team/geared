@@ -287,7 +287,7 @@ defmodule Geared.Annotations.Comparison do
           per: "sessions",
           unit: :usd
         },
-        {per_person(spend, sides.people, 0), per_person(spend, sides.people, 1)},
+        divide(spend, sides.people),
         sessions
       )
     ] ++
@@ -388,14 +388,6 @@ defmodule Geared.Annotations.Comparison do
   end
 
   defp pair({before, later}, fun), do: {fun.(before), fun.(later)}
-
-  # A spend per person needs at least one person: with none, it is unknown.
-  defp per_person(spend, people, side) do
-    case {elem(spend, side), elem(people, side)} do
-      {_, 0} -> nil
-      {s, n} -> s / n
-    end
-  end
 
   defp label(metric), do: "#{GearedWeb.Metrics.name(metric)}: #{GearedWeb.Metrics.short(metric)}"
 end

@@ -199,14 +199,7 @@ defmodule GearedWeb.ChangesLiveTest do
 
     {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
 
-    cells =
-      view
-      |> render()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.query("#metric-spend td")
-      |> Enum.map(&String.trim(LazyHTML.text(&1)))
-
-    assert [_label, "$24.00", "$24.00" | _] = cells
+    assert before_and_after(view, "spend") == ["$24.00", "$24.00"]
   end
 
   test "the freshness line follows the team filter", %{conn: conn} do
@@ -314,7 +307,7 @@ defmodule GearedWeb.ChangesLiveTest do
     assert has_element?(view, "#change-#{change.id}", "All teams")
     refute has_element?(view, "#change-#{change.id}", "platform")
     refute has_element?(view, "#comparison", "platform")
-    assert people_cells(view) == ["2", "2"]
+    assert before_and_after(view, "people") == ["2", "2"]
 
     # An edit without teams keeps the stored team.
     view |> element("#edit-change") |> render_click()
@@ -331,7 +324,7 @@ defmodule GearedWeb.ChangesLiveTest do
     {:ok, view, _} = live(conn, ~p"/changes?id=#{change.id}&days=7")
     refute has_element?(view, "#teams-off")
     assert has_element?(view, "#change-#{change.id}", "platform")
-    assert people_cells(view) == ["1", "1"]
+    assert before_and_after(view, "people") == ["1", "1"]
   end
 
   describe "a change for one person" do
@@ -364,7 +357,7 @@ defmodule GearedWeb.ChangesLiveTest do
 
       assert has_element?(view, "#change-#{change.id}", "platform@acme.com")
       assert has_element?(view, "#status[data-status=one_person]")
-      assert people_cells(view) == ["1", "1"]
+      assert before_and_after(view, "people") == ["1", "1"]
       assert has_element?(view, "#metric-spend", "$6.00")
       refute has_element?(view, "#metric-spend", "$12.00")
 
@@ -410,11 +403,11 @@ defmodule GearedWeb.ChangesLiveTest do
     end
   end
 
-  defp people_cells(view) do
+  defp before_and_after(view, metric) do
     view
     |> render()
     |> LazyHTML.from_fragment()
-    |> LazyHTML.query("#metric-people td")
+    |> LazyHTML.query("#metric-#{metric} td")
     |> Enum.map(&String.trim(LazyHTML.text(&1)))
     |> Enum.slice(1, 2)
   end

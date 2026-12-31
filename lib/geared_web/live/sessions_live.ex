@@ -194,8 +194,6 @@ defmodule GearedWeb.SessionsLive do
           )
         end)
 
-      selected = Map.new(@filters, &{&1, params[&1] || ""})
-
       assign(socket,
         rows: page.rows,
         cost: page.cost,
@@ -204,12 +202,11 @@ defmodule GearedWeb.SessionsLive do
         estimated: page.estimated,
         table: table,
         form:
-          to_form(
-            Map.merge(
-              selected,
-              Map.new(Keyword.take(opts, [:mode, :outcome]), fn {k, v} -> {"#{k}", v || ""} end)
-            )
-          ),
+          to_form(%{
+            "agent" => params["agent"] || "",
+            "mode" => opts[:mode] || "",
+            "outcome" => opts[:outcome] || ""
+          }),
         agents: Analytics.agents(),
         session_query:
           if(Enum.any?(@failure_dims, &blank(params[&1])), do: %{only: "failed"}, else: %{})

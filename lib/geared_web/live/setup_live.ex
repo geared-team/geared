@@ -48,9 +48,9 @@ defmodule GearedWeb.SetupLive do
   # GEARED_INGEST_URL is set (`ClientController.server_url/1`).
   @impl true
   def handle_params(_params, uri, socket) do
-    url = uri |> URI.parse() |> ClientController.server_url()
-
-    cfg = Map.merge(%{token: ""}, socket.assigns[:cfg] || %{})
+    uri = URI.parse(uri)
+    url = ClientController.server_url(uri)
+    cfg = socket.assigns[:cfg] || %{token: ""}
 
     {:noreply,
      socket
@@ -58,7 +58,7 @@ defmodule GearedWeb.SetupLive do
      |> load_checklist()
      |> assign(
        url: url,
-       cfg: Map.merge(cfg, %{url: url, download: ClientController.download_url(URI.parse(uri))})
+       cfg: Map.merge(cfg, %{url: url, download: ClientController.download_url(uri)})
      )}
   end
 

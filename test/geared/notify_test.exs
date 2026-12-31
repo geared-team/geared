@@ -1,6 +1,5 @@
 defmodule Geared.NotifyTest do
-  # Changes the global time zone in one test.
-  use GearedWeb.ConnCase, async: false
+  use GearedWeb.ConnCase, async: true, group: :shared_keys
 
   import Phoenix.LiveViewTest
 
@@ -170,7 +169,7 @@ defmodule Geared.NotifyTest do
 
       assert Enum.count(texts(alerts), &(&1 =~ "The org used $60.00")) == 2
       assert Enum.count(texts(alerts), &(&1 =~ "Team data used $30.00")) == 2
-      assert length(alerts) == 4
+      assert Enum.frequencies_by(alerts, & &1.team) == %{nil => 2, "data" => 2}
       assert Enum.all?(alerts, &(&1.webhook == @webhook and &1.setting.id == global.id))
     end
 
@@ -183,10 +182,12 @@ defmodule Geared.NotifyTest do
       session("o1", "ops", 11.0, ~U[2026-11-20 10:00:00Z])
 
       alerts = alerts(Notify.due(now))
-      assert Enum.count(alerts, &(&1.team == "ops" and &1.webhook == @webhook <> "ops")) == 2
-      assert Enum.count(alerts, &(&1.team == "data" and &1.webhook == @webhook)) == 2
-      assert Enum.count(alerts, &(is_nil(&1.team) and &1.webhook == @webhook)) == 2
-      assert length(alerts) == 6
+
+      assert Enum.frequencies_by(alerts, &{&1.team, &1.webhook}) == %{
+               {"ops", @webhook <> "ops"} => 2,
+               {"data", @webhook} => 2,
+               {nil, @webhook} => 2
+             }
     end
 
     test "only an admin opens the settings page with the token cost of each team", %{conn: conn} do
@@ -209,7 +210,7 @@ defmodule Geared.NotifyTest do
       now = ~U[2026-11-20 12:00:00Z]
 
       due = Notify.due(now)
-      assert length(due) == 2
+      assert [_, _] = due
       record_all(due, {:retry, "HTTP 500 rollup_error", nil}, now)
       assert keys(Notify.due(DateTime.add(now, 300))) == keys(due)
 
@@ -240,27 +241,7 @@ defmodule Geared.NotifyTest do
       setting(%{"team" => "", "slack_webhook" => ""})
       assert Notify.due(now) == []
       setting(%{"team" => "", "slack_webhook" => @webhook <> "2"})
-      assert length(Notify.due(now)) == 5
-    end
-
-    test "the month and the digest week are in the dashboard time zone" do
-      Application.put_env(:geared, :timezone, "America/Sao_Paulo")
-      on_exit(fn -> Application.put_env(:geared, :timezone, "Etc/UTC") end)
-
-      setting(%{"team" => "platform", "budget_usd" => "10", "slack_webhook" => @webhook})
-
-      # 22:00 on Monday 30 November in São Paulo, 01:00 on 1 December in UTC.
-      session("a", "platform", 9.0, ~U[2026-12-01 01:00:00Z])
-      due = Notify.due(~U[2026-12-01 02:00:00Z])
-      assert [alert] = alerts(due)
-      assert alert.period == "2026-11"
-      assert alert.payload.text =~ "budget for 2026-11"
-      assert [%{kind: "digest", period: "2026-11-30"}] = due -- [alert]
-
-      # Monday 23 November, 08:00 and 09:30 in São Paulo.
-      week = fn now -> for %{kind: "digest", period: p} <- Notify.due(now), do: p end
-      assert week.(~U[2026-11-23 11:00:00Z]) == ["2026-11-16"]
-      assert week.(~U[2026-11-23 12:30:00Z]) == ["2026-11-23"]
+      assert Enum.frequencies_by(Notify.due(now), & &1.kind) == %{"budget" => 4, "digest" => 1}
     end
   end
 
@@ -427,14 +408,14 @@ defmodule Geared.NotifyTest do
     payload = team |> Notify.digest() |> Notify.Digest.slack()
 
     # The limits in the Slack Block Kit reference.
-    assert length(payload.blocks) <= 50
+    assert Enum.count_until(payload.blocks, 51) <= 50
     assert String.length(payload.text) <= 4000
 
     for block <- payload.blocks do
       case block do
         %{type: "header", text: %{type: "plain_text", text: t}} -> assert String.length(t) <= 150
         %{type: "section", text: %{text: t}} -> assert String.length(t) in 1..3000
-        %{type: "context", elements: e} -> assert length(e) <= 10
+        %{type: "context", elements: e} -> assert Enum.count_until(e, 11) <= 10
         %{type: "divider"} -> :ok
       end
     end

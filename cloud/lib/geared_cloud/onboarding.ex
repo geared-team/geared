@@ -1,9 +1,8 @@
 defmodule GearedCloud.Onboarding do
-  @moduledoc "Checks the first session link and the repositories that the current installation can read."
+  @moduledoc "Checks the first session link for the selected organization."
   import Ecto.Query
   alias Geared.Repo
   alias Geared.Outcomes.PullRequest
-  alias GearedCloud.GitHubApp
 
   def linked_request do
     Repo.one(
@@ -14,11 +13,5 @@ defmodule GearedCloud.Onboarding do
         limit: 1,
         select: %{repo: p.repo, number: p.number, session: p.first_session_id}
     )
-  end
-
-  def repositories(%{installation_id: id}, page) do
-    with {:ok, token, _expiry} <- GitHubApp.installation_token(id) do
-      GitHubApp.repositories(token, page)
-    end
   end
 end

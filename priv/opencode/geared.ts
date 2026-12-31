@@ -33,14 +33,19 @@ function send(event: Record<string, unknown>) {
   }
 }
 
-function shell(sessionID: string, callID: string, command: string, output: unknown) {
+function toolResult(sessionID: string, callID: string, tool: string | undefined, input: unknown, output: unknown) {
   send({
     session_id: sessionID,
     tool_use_id: callID,
     hook_event_name: "PostToolUse",
-    tool_input: { command },
-    tool_response: { output },
+    tool_name: tool,
+    tool_input: input,
+    tool_response: output,
   })
+}
+
+function shell(sessionID: string, callID: string, command: string, output: unknown) {
+  toolResult(sessionID, callID, undefined, { command }, { output })
 }
 
 // The prompt of a person. OpenCode runs these hooks only for messages that a
@@ -70,15 +75,7 @@ export const GearedPlugin = async () => ({
     if (input.tool === "bash") {
       shell(input.sessionID, input.callID, input.args?.command ?? "", output?.metadata?.output ?? output?.output)
     } else {
-      // The client keeps only the tool name and the sizes.
-      send({
-        session_id: input.sessionID,
-        tool_use_id: input.callID,
-        hook_event_name: "PostToolUse",
-        tool_name: input.tool,
-        tool_input: input.args,
-        tool_response: output?.output,
-      })
+      toolResult(input.sessionID, input.callID, input.tool, input.args, output?.output)
     }
   },
   event: async ({ event }: any) => {
@@ -108,14 +105,7 @@ export default {
       if (e.tool === "shell") {
         shell(e.sessionID, e.id, e.input?.command ?? "", e.result?.output)
       } else {
-        send({
-          session_id: e.sessionID,
-          tool_use_id: e.id,
-          hook_event_name: "PostToolUse",
-          tool_name: e.tool,
-          tool_input: e.input,
-          tool_response: e.result,
-        })
+        toolResult(e.sessionID, e.id, e.tool, e.input, e.result)
       }
     })
 

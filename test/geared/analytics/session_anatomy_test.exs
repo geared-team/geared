@@ -182,7 +182,7 @@ defmodule Geared.Analytics.SessionAnatomyTest do
 
       # The Human time lane merges the touching bars: 0 to 18 and 50 to 62.
       union = lane(a, "human").items
-      assert length(union) == 2
+      assert [_, _] = union
       assert seconds(union) == (18 + 12) * 60
 
       assert seconds(lane(a, "relaying").items) == 180

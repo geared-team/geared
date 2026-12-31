@@ -50,14 +50,14 @@ defmodule Geared.Analytics.CostLines do
   }
 
   @doc """
-  The cost lines of the filters: maps with `day`, `person`, `team`,
+  Streams cost lines from the grouped query results. Each line is a map with `day`, `person`, `team`,
   `agent`, `model`, `repo`, `type`, `tokens` and `cost`, by day and in
   the order of the keys. A token type without tokens or cost has no line.
   """
   def lines(filters) do
     filters
     |> grouped("day", ~w(person team agent model repo))
-    |> Enum.flat_map(fn g ->
+    |> Stream.flat_map(fn g ->
       key = Map.take(g, ~w(person team agent model repo)a) |> Map.put(:day, g.bucket)
 
       typed =
