@@ -1,13 +1,33 @@
 defmodule GearedWeb.CostViz do
   @moduledoc """
-  Charts of agent spend, rendered as SVG on the server, like
+  Charts of agent token cost, rendered as SVG on the server, like
   `GearedWeb.Viz`. Each chart has `<title>` tooltips and a table view.
 
-  - `burnup/1`: the spend of the month against the budget, with a forecast
+  - `burnup/1`: the token cost of the month against the budget, with a forecast
     (`Geared.Analytics.Burn`).
   """
 
   use GearedWeb, :html
+
+  attr :value, :string, required: true
+
+  def speed(assigns) do
+    ~H"""
+    <%= if mode = speed_badge(@value) do %>
+      <span data-speed={@value} class={["rounded-md px-1.5 py-0.5 text-xs font-semibold", mode.class]}>
+        {mode.label}
+      </span>
+    <% end %>
+    """
+  end
+
+  defp speed_badge("normal"), do: %{label: "Standard", class: "text-muted-foreground"}
+  defp speed_badge("fast"), do: %{label: "Fast", class: "bg-accent-ink/10 text-accent-ink"}
+
+  defp speed_badge("ultrafast"),
+    do: %{label: "Ultrafast", class: "bg-primary text-primary-foreground"}
+
+  defp speed_badge(_), do: nil
 
   @outcomes [
     {"merged", "Merged", "var(--accent-ink)"},
@@ -40,12 +60,12 @@ defmodule GearedWeb.CostViz do
       )
 
     ~H"""
-    <.card id="spend-outcomes" title="Spend by outcome">
+    <.card id="spend-outcomes" title="Token cost by outcome">
       <div class="grid items-center gap-5 lg:grid-cols-[1fr_2fr] lg:gap-10">
         <div>
           <p class="text-lg font-semibold leading-snug">
             <span class="text-accent-ink">{share_label(@merged, @total)}</span>
-            of recorded spend went to merged PRs.
+            of recorded token cost went to merged PRs.
           </p>
           <div aria-hidden="true" class="mt-4 flex h-3 overflow-hidden rounded-full">
             <span
@@ -60,7 +80,7 @@ defmodule GearedWeb.CostViz do
             <tr>
               <th scope="col" class="pb-2 text-left">Outcome</th>
               <th scope="col" class="pb-2 pl-2">Sessions</th>
-              <th scope="col" class="pb-2 pl-2">Spend</th>
+              <th scope="col" class="pb-2 pl-2">Token cost</th>
               <th scope="col" class="pb-2 pl-2">Share</th>
             </tr>
           </thead>
@@ -102,7 +122,7 @@ defmodule GearedWeb.CostViz do
       </div>
       <.how id="outcomes-how" class="mt-3" summary="How are outcomes counted?">
         <p>
-          Geared counts sessions with recorded spend. It splits each session’s cost equally across its linked PRs. A session can appear in several rows but counts once in the total.
+          Geared counts sessions with recorded token cost. It splits each session’s cost equally across its linked PRs. A session can appear in several rows but counts once in the total.
         </p>
         <p>
           In progress includes open or unsynced PRs and commits without a linked PR. Other work includes research, reading, operations and chat without a commit.
@@ -119,8 +139,8 @@ defmodule GearedWeb.CostViz do
   attr :coverage, :any, required: true, doc: "the `coverage` of `Allocation.split/4`"
 
   @doc """
-  The share of the spend that the rows of an allocation table cover. The
-  share rounds down, so 100% means all of the spend, and only then the
+  The share of the token cost that the rows of an allocation table cover. The
+  share rounds down, so 100% means all of the token cost, and only then the
   table has no Unassigned row.
   """
   def coverage(assigns) do
@@ -128,7 +148,7 @@ defmodule GearedWeb.CostViz do
     <p :if={@coverage} id={@id} class="mt-3 text-xs text-muted-foreground">
       {@noun} cover
       <span class="font-semibold tabular-nums">{trunc(Float.floor(@coverage * 100))}%</span>
-      of the spend.<span :if={@coverage < 1}> The Unassigned row has the rest.</span>
+      of the token cost.<span :if={@coverage < 1}> The Unassigned row has the rest.</span>
     </p>
     """
   end
@@ -146,9 +166,9 @@ defmodule GearedWeb.CostViz do
     ~H"""
     <p id={@id} class={["text-sm", @class]}>
       <%= if @waste.share do %>
-        Spend that never reached main:
+        Token cost that never reached main:
         <span class="font-semibold tabular-nums">{usd(@waste.waste)}</span>
-        of {usd(@waste.total)}, {round(@waste.share * 100)}% of the spend.
+        of {usd(@waste.total)}, {round(@waste.share * 100)}% of the token cost.
         <.link
           :if={@href}
           id={"#{@id}-link"}
@@ -158,7 +178,7 @@ defmodule GearedWeb.CostViz do
           See the sessions
         </.link>
       <% else %>
-        No spend in this period.
+        No token cost in this period.
       <% end %>
     </p>
     """
@@ -169,8 +189,8 @@ defmodule GearedWeb.CostViz do
   attr :class, :string, default: nil
 
   @doc """
-  The priced coverage of a spend total: the share of the sessions with a
-  cost and the part of the spend that is an estimate. A session without
+  The priced coverage of a token cost total: the share of the sessions with a
+  cost and the part of the token cost that is an estimate. A session without
   tokens (Cursor without OpenTelemetry) has no cost, so the sessions share
   counts it. The share of the tokens with a cost, when it is below 100%,
   and the sessions without a cost by agent are behind a toggle.
@@ -182,20 +202,24 @@ defmodule GearedWeb.CostViz do
         <span :if={@priced.session_share} id={"#{@id}-sessions"}>
           {sessions_priced(@priced)}
         </span>
+        <span :if={@priced.share} id={"#{@id}-share"}>
+          {priced_share(@priced.share)} of the tokens have a cost
+          ({grouped(@priced.priced_tokens)} of {grouped(@priced.tokens)}).
+        </span>
+        <span :if={!@priced.token_coverage_exact?} id={"#{@id}-unknown"}>
+          Some older requests have expired. Token coverage is unknown.
+        </span>
         <span :if={@priced.estimated > 0} id={"#{@id}-estimated"}>
           {usd(@priced.estimated)} ({priced_share(@priced.estimated / @priced.cost)}) estimated from token counts and list prices.
         </span>
       </p>
       <details
-        :if={@priced.at_least? || @priced.unpriced != []}
+        :if={@priced.unpriced != []}
         id={"#{@id}-details"}
         class="mt-1"
       >
         <summary class="cursor-pointer hover:text-foreground">Sessions without a price</summary>
         <p class="mt-1">
-          <span :if={@priced.at_least?} id={"#{@id}-share"}>
-            {priced_share(@priced.share)} of the tokens have a cost.
-          </span>
           <span :for={u <- @priced.unpriced} id={"#{@id}-#{u.agent || "unknown"}"}>
             {agent_label(u.agent)}: {u.sessions} {if u.sessions == 1,
               do: "session",
@@ -214,6 +238,7 @@ defmodule GearedWeb.CostViz do
     do: "#{round(share * n)} of #{n} sessions (#{priced_share(share)}) have a cost."
 
   # A share under 100% never rounds up to 100%.
+  defp priced_share(share) when share > 0 and share < 0.005, do: "<1%"
   defp priced_share(share) when share < 1 and share >= 0.995, do: ">99%"
   defp priced_share(share), do: "#{round(share * 100)}%"
 
@@ -270,14 +295,14 @@ defmodule GearedWeb.CostViz do
 
     ~H"""
     <figure id={@id}>
-      <GearedWeb.Charts.switch id={@id} label="Spend of the month against the budget">
+      <GearedWeb.Charts.switch id={@id} label="Monthly token cost against the budget">
         <:chart>
-          <GearedWeb.Charts.axes x="Day of month" y="Cumulative spend (USD)" />
+          <GearedWeb.Charts.axes x="Day of month" y="Cumulative token cost (USD)" />
 
           <GearedWeb.Charts.plot
             width={@w}
             height={@h}
-            aria-label="Spend of the month against the budget. The Table switch shows the values."
+            aria-label="Monthly token cost against the budget. The Table switch shows the values."
           >
             <g :for={{v, y} <- @yticks}>
               <line x1={@l} x2={@right} y1={y} y2={y} class="stroke-border" stroke-width="1" />
@@ -383,7 +408,7 @@ defmodule GearedWeb.CostViz do
           </GearedWeb.Charts.plot>
           <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <span>
-              <span class="mr-1 inline-block h-0.5 w-4 align-middle bg-chart-1" />Spend this month
+              <span class="mr-1 inline-block h-0.5 w-4 align-middle bg-chart-1" />Token cost this month
             </span>
             <span :if={@f}>
               <span class="mr-1 inline-block w-4 border-t-2 border-dashed border-chart-1 align-middle" />Forecast
@@ -403,7 +428,7 @@ defmodule GearedWeb.CostViz do
           <thead>
             <tr>
               <GearedWeb.Charts.th csv="Day">Day</GearedWeb.Charts.th>
-              <GearedWeb.Charts.th csv="Spend, USD" right>Spend</GearedWeb.Charts.th>
+              <GearedWeb.Charts.th csv="Token cost, USD" right>Token cost</GearedWeb.Charts.th>
               <GearedWeb.Charts.th csv="This month, USD" right>This month</GearedWeb.Charts.th>
               <GearedWeb.Charts.th csv="Note">Note</GearedWeb.Charts.th>
             </tr>

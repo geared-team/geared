@@ -127,7 +127,7 @@ config :phoenix, :json_library, JSON
 # List prices in USD per million tokens, {input, cached input, output}, for
 # agents that send tokens but no cost (Codex, Gemini CLI, Cursor). OpenAI
 # prices from https://developers.openai.com/api/docs/pricing, read on
-# 2026-11-25.
+# 2026-12-30. Cache writes use the 30-minute rate when duration is unknown.
 #
 # A price change takes a list in date order, so older usage keeps the older
 # price: "gpt-x" => [{nil, {2.0, 0.2, 10.0}}, {~D[2027-01-01], {1.5, 0.15, 8.0}}].
@@ -138,21 +138,23 @@ config :geared, :model_prices, %{
   # https://developers.openai.com/api/docs/models/gpt-6.3-astra
   # Standard short-context rates with 30-minute cache writes, verified on 2026-12-22.
   "gpt-6.3-astra" => {8.0, 0.4, 40.0, 10.0},
-  "gpt-6.2-sol" => {2.0, 0.1, 10.0},
-  "gpt-6.2-astra" => {8.0, 0.4, 40.0},
-  "gpt-6.1-sol" => {2.0, 0.1, 10.0},
-  "gpt-6.1-terra" => {1.0, 0.05, 5.0},
-  "gpt-6-astra" => {10.0, 1.0, 50.0},
-  "gpt-6-sol" => {2.0, 0.2, 10.0},
-  "gpt-6-luna" => {0.1, 0.01, 0.5},
-  "gpt-5.6-sol" => {4.0, 0.4, 20.0},
-  "gpt-5.6-terra" => {2.0, 0.2, 12.0},
-  "gpt-5.6-luna" => {0.2, 0.02, 1.2},
+  "gpt-6.2-sol" => {2.0, 0.1, 10.0, 2.5},
+  "gpt-6.2-astra" => {8.0, 0.4, 40.0, 10.0},
+  "gpt-6.1-sol" => {2.0, 0.1, 10.0, 2.5},
+  "gpt-6.1-terra" => {1.0, 0.05, 5.0, 1.25},
+  "gpt-6-astra" => {10.0, 1.0, 50.0, 12.5},
+  "gpt-6-sol" => {2.0, 0.2, 10.0, 2.5},
+  "gpt-6-luna" => {0.1, 0.01, 0.5, 0.125},
+  "gpt-5.6-sol" => {4.0, 0.4, 20.0, 5.0},
+  "gpt-5.6-terra" => {2.0, 0.2, 12.0, 2.5},
+  "gpt-5.6-luna" => {0.2, 0.02, 1.2, 0.25},
   "gpt-5.5" => {5.0, 0.5, 30.0},
   "gpt-5.3-codex" => {1.75, 0.175, 14.0},
-  # Anthropic list prices. Cache writes cost 1.25 times the input price
-  # (5-minute TTL). Claude Code reports its own cost, so these prices only
-  # split that cost by token type on the context page.
+  # https://platform.claude.com/docs/en/about-claude/pricing
+  # The base write rate covers five minutes. Prices adjusts one-hour writes.
+  "claude-opus-5-6" => {4.0, 0.2, 20.0, 5.0},
+  "claude-sonnet-5-6" => {2.0, 0.1, 10.0, 2.5},
+  "claude-mythos-5-2" => {8.0, 0.2, 40.0, 10.0},
   "claude-fable-5-2" => {8.0, 0.2, 40.0, 10.0},
   "claude-fable-5-1" => {10.0, 0.25, 50.0, 12.5},
   "claude-opus-5-5" => {4.0, 0.2, 20.0, 5.0},

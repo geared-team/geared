@@ -177,7 +177,7 @@ defmodule GearedWeb.MetricAgreementTest do
     assert money(text(home, "#total-spend-value"), ~r/\$([\d,]+\.\d\d)/) == spend
     assert money(text(delivery, "#delivery-waste"), ~r/of \$([\d,]+\.\d\d)/) == spend
 
-    # The spend of each person adds up to the spend.
+    # The spend of each person adds up to the token cost.
     person_spend =
       for td <-
             usage
@@ -289,7 +289,7 @@ defmodule GearedWeb.MetricAgreementTest do
           |> Enum.to_list()
 
         # Person, team, stage, active days and practices come first, then
-        # Delivered, Human time and Spend.
+        # Delivered, Human time and Token cost.
         [_, _, _, _, _, d, h, sp | _] = row |> LazyHTML.query("td") |> Enum.map(&LazyHTML.text/1)
         assert page_totals.deliveries == number(d, ~r/([\d,]+)/)
         assert page_totals.hours == money(h, ~r/([\d.]+) h/)

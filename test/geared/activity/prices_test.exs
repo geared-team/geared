@@ -81,6 +81,72 @@ defmodule Geared.Activity.PricesTest do
     assert Geared.Activity.Prices.estimate("codex-auto-review", tokens) == nil
   end
 
+  test "Fast mode uses the entire prompt, including cache hits, to select the context rate" do
+    at = ~U[2026-12-01 00:00:00Z]
+
+    for {id, count} <- [{"short", 272_000}, {"long", 272_001}] do
+      codex_request(id, "gpt-6.3-astra", at,
+        input_token_count: count,
+        cached_token_count: 200_000,
+        cache_write_token_count: 20_000,
+        service_tier: "priority"
+      )
+    end
+
+    Rollups.run()
+
+    for {id, cost} <- [{"short", 9.392}, {"long", 14.784032}] do
+      assert_in_delta stored(id).cost, cost, 1.0e-8
+      assert_in_delta Analytics.Sessions.session(id, %{teams: :all}).cost, cost, 1.0e-8
+    end
+  end
+
+  test "Ultrafast rates change at midnight Pacific" do
+    for {at, expected} <- [{~U[2027-03-01 07:59:59Z], 6}, {~U[2027-03-01 08:00:00Z], 12}] do
+      assert Geared.Activity.Prices.estimate(
+               "gpt-6.2-sol",
+               %{"speed" => "ultrafast", "output_tokens" => 200_000},
+               at
+             ) == expected
+    end
+  end
+
+  test "Claude mixed cache writes replace part of the default price, including in Fast mode" do
+    data =
+      Geared.Ingest.Normalize.event(%{
+        name: "claude_code.api_request",
+        attributes: %{
+          "model" => "claude-opus-5-5",
+          "speed" => "fast",
+          "cache_creation_tokens" => 100_000,
+          "cache_creation_5m_tokens" => 40_000,
+          "cache_creation_1h_tokens" => 60_000,
+          "cost_usd" => 0,
+          "output_tokens" => 1_000
+        }
+      }).data
+
+    at = ~U[2026-12-01 00:00:00.000000Z]
+
+    Geared.Activity.insert(Geared.Activity.Event, [
+      %{
+        source: "otel",
+        source_key: "cache",
+        agent: "claude_code",
+        name: "claude_code.api_request",
+        kind: "request",
+        session_id: "cache",
+        time: at,
+        data: data,
+        attributes: %{}
+      }
+    ])
+
+    Rollups.run()
+    assert_in_delta stored("cache").cost, 1.4, 1.0e-8
+    assert_in_delta Geared.Activity.Prices.estimate(data["model"], data, at), 1.4, 1.0e-8
+  end
+
   test "Codex sign-in mode takes precedence over the account ID" do
     at = ~U[2026-12-01 00:00:00Z]
     codex_request("chat", "codex-auto-review", at, auth_mode: "Chatgpt")
@@ -88,6 +154,10 @@ defmodule Geared.Activity.PricesTest do
     Rollups.run()
     assert stored("chat").cost == 0.0
     assert is_nil(stored("api").cost)
+
+    put_prices(%{"codex-auto-review" => {2.0, 0.2, 10.0}})
+    assert %{cost: +0.0, estimated: 0} = Analytics.Sessions.session("chat", %{teams: :all})
+    assert %{cost: 3.0, estimated: 1} = Analytics.Sessions.session("api", %{teams: :all})
   end
 
   test "only ChatGPT auto-reviews from the announcement date are included" do
@@ -97,7 +167,7 @@ defmodule Geared.Activity.PricesTest do
 
     events =
       for {id, time, attrs, usage} <- [
-            {"included", at, account, data},
+            {"included", at, account, Map.put(data, "cost_usd", 0.0)},
             {"early", DateTime.add(at, -1), account, data},
             {"missing", at, %{}, data},
             {"blank", at, %{"user.account_id" => " "}, data},
@@ -128,6 +198,70 @@ defmodule Geared.Activity.PricesTest do
 
     assert %{checked: 2, missing: []} =
              Analytics.Readiness.pricing(Map.put(filters, :person, "acct"))
+  end
+
+  test "a reported zero with usage needs a price, including in previously paid hours" do
+    at = DateTime.utc_now() |> Rollups.floor_hour() |> DateTime.add(-2, :hour)
+    put_prices(%{"listed" => {2.0, 0.2, 10.0, 4.0}})
+
+    events =
+      for {id, model, cost, tokens} <- [
+            {"mixed", "listed", 0.0, %{"cache_creation_tokens" => 500_000}},
+            {"mixed", "listed", 3.0, %{"input_tokens" => 100}},
+            {"unknown", "missing", 0, %{"output_tokens" => 1}},
+            {"empty", "missing", 0, %{}}
+          ] do
+        %{
+          source: "otel",
+          source_key: "#{id}-#{cost}",
+          agent: "claude_code",
+          name: "claude_code.api_request",
+          kind: "request",
+          session_id: id,
+          time: at,
+          data: Map.merge(tokens, %{"model" => model, "cost_usd" => cost}),
+          attributes: %{}
+        }
+      end
+
+    Geared.Activity.insert(Geared.Activity.Event, events)
+    filters = %{teams: :all, since: at, until: DateTime.add(at, 1, :hour)}
+    assert %{cost: 5.0, estimated: 1} = Analytics.Sessions.session("mixed", filters)
+    assert is_nil(Analytics.Sessions.session("unknown", filters).cost)
+    assert %{missing: ["missing"]} = Analytics.Readiness.pricing(filters)
+    Rollups.run()
+    assert stored("empty").cost == 0.0
+    assert is_nil(stored("unknown").cost)
+
+    # Version 2 counted both requests as priced and kept only the positive charge.
+    Repo.query!("UPDATE rollup_state SET version = 2")
+
+    Repo.query!(
+      "UPDATE session_hours SET cost = 3, estimated_cost = NULL WHERE session_id = 'mixed'"
+    )
+
+    assert Rollups.upgrade()
+    assert Rollups.run() == 3
+    refute Rollups.upgrade()
+    assert %{cost: 5.0, estimated: 2.0, model_estimated: 2.0} = stored("mixed")
+    assert %{"cache_write" => 2.0, "input" => 3.0} = Analytics.cost_by_type(filters)
+
+    row = %{sessions: ["mixed", "unknown"], pr_counts: %{"mixed" => 2, "unknown" => 1}}
+    assert %{sessions: [%{cost: 2.5}, %{cost: nil}]} = Analytics.Outcomes.cost_breakdown(row)
+  end
+
+  test "repricing preserves hours without raw events after a retention increase" do
+    now = DateTime.utc_now()
+    put_prices(%{"retained" => {1.0, 0.1, 10.0}})
+    codex_request("history", "retained", DateTime.add(now, -60, :day))
+    codex_request("history", "retained", DateTime.add(now, -1, :day))
+    Rollups.run()
+    assert_in_delta stored("history").cost, 4.0, 1.0e-8
+    Geared.Retention.delete_before(DateTime.add(now, -32, :day))
+    put_prices(%{"retained" => {3.0, 0.1, 10.0}})
+    assert Rollups.reprice() == 1
+    Rollups.run()
+    assert_in_delta stored("history").cost, 6.0, 1.0e-8
   end
 
   test "a Codex request with no price at ingest gets a cost after the price is added" do
@@ -215,7 +349,7 @@ defmodule Geared.Activity.PricesTest do
     assert Geared.Activity.Prices.estimate("gpt-dated", tokens, Date.add(from, -1)) == 2.0
     assert Geared.Activity.Prices.estimate("gpt-dated", tokens, from) == 4.0
 
-    # The estimates of the savings use the price of today.
+    # An estimate without a date uses the current price.
     assert_in_delta Geared.Activity.Prices.estimate("gpt-dated", %{"input_tokens" => 1_000_000}),
                     2.0,
                     1.0e-9
@@ -244,6 +378,6 @@ defmodule Geared.Activity.PricesTest do
     assert html =~ "1 of 2 sessions (50%) have a cost."
     assert html =~ "Cursor: 1 session without a cost."
     assert html =~ "estimated from token counts and list prices."
-    refute html =~ "of the tokens"
+    assert html =~ "100% of the tokens have a cost"
   end
 end

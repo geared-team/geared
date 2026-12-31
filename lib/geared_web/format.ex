@@ -39,6 +39,24 @@ defmodule GearedWeb.Format do
   "$0.00".
   """
   def usd(nil), do: "not priced"
+
+  def usd(%Decimal{} = value) do
+    cond do
+      Decimal.negative?(value) ->
+        "-" <> usd(Decimal.abs(value))
+
+      Decimal.positive?(value) and Decimal.lt?(value, "0.01") ->
+        "<$0.01"
+
+      true ->
+        cents = value |> Decimal.round(2, :half_up) |> Decimal.mult(100) |> Decimal.to_integer()
+
+        "$" <>
+          group(Integer.to_string(div(cents, 100))) <>
+          "." <> String.pad_leading(Integer.to_string(rem(cents, 100)), 2, "0")
+    end
+  end
+
   def usd(n) when n > 0 and n < 0.01, do: "<$0.01"
   def usd(n) when n < 0, do: "-" <> usd(-n)
 

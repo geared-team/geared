@@ -182,7 +182,7 @@ defmodule GearedWeb.SessionLive do
         />
         <.fact label="Duration" value={duration(DateTime.diff(@session.ended, @session.started))} />
         <.fact
-          label="Cost"
+          label="Token cost"
           value={
             if @session.cost,
               do: "$" <> :erlang.float_to_binary(@session.cost * 1.0, decimals: 2),
@@ -278,7 +278,13 @@ defmodule GearedWeb.SessionLive do
                     {label(row)}
                   </span>
                 </td>
-                <td class="py-2 pr-4">{details(row)}</td>
+                <td class="py-2 pr-4">
+                  <div :if={row.kind == "request"} class="flex flex-wrap items-center gap-1.5">
+                    <span :if={row.data["model"]} class="break-all font-medium">{row.data["model"]}</span>
+                    <GearedWeb.CostViz.speed value={row.data["speed"]} />
+                  </div>
+                  {details(row)}
+                </td>
                 <td class="py-2 text-right text-xs tabular-nums text-muted-foreground">
                   {if row.total > 0, do: :erlang.float_to_binary(row.total, decimals: 3)}
                 </td>
@@ -384,7 +390,7 @@ defmodule GearedWeb.SessionLive do
     tokens =
       "#{compact(d["input_tokens"])} in, #{compact(d["output_tokens"])} out, #{compact(d["cache_read_tokens"])} cache read"
 
-    Enum.join(Enum.reject([d["model"], tokens, ms(d["duration_ms"])], &is_nil/1), ", ")
+    Enum.join(Enum.reject([tokens, ms(d["duration_ms"])], &is_nil/1), ", ")
   end
 
   defp details(%{kind: "tool_result", data: d}) do

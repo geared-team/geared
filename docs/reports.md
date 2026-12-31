@@ -10,8 +10,8 @@ The long tables (sessions, waste, pull requests, people, spend, toolset and perm
 
 The navigation has Home and Delivery at the top, then four groups.
 
-- **Home (`/`):** what did the agents deliver, at what cost and human time? One answer sentence and the three totals: Delivered, Spend and Human time, each with its change. Under the totals: changes per human hour and cost per change, each with its base. Then the signals, the top 3 findings, the totals week by week, the numbers by team when teams exist, and the metrics table with "Copy as text".
-- **Delivery (`/delivery`):** which agent changes merged? The delivered changes and the spend that never reached main. The path from session to merge, what happened to the agent pull requests, agent and human pull requests, verification signals and review load. One pull request table with an agent and a repository switch.
+- **Home (`/`):** what did the agents deliver, at what cost and human time? One answer sentence and the three totals: Delivered, Token cost and Human time, each with its change. Under the totals: changes per human hour and cost per change, each with its base. Then the signals, the top 3 findings, the totals week by week, the numbers by team when teams exist, and the metrics table with "Copy as text".
+- **Delivery (`/delivery`):** which agent changes merged? The delivered changes and the estimated token cost of sessions without a merge. The path from session to merge, what happened to the agent pull requests, agent and human pull requests, verification signals and review load. One pull request table with an agent and a repository switch.
 
 People:
 
@@ -21,8 +21,10 @@ People:
 
 Cost:
 
-- **Spend (`/spend`):** what do we spend, and do we stay in budget? The spend with its change and the forecast of the month. The spend by day or week, the budget of this month, the findings, and one table with a switch: by person (with the Unassigned row), by model (a model without a list price shows "not priced"), by repository, by agent, by issue key, by plan, and by team when teams exist. The CSV export follows the switch. By plan splits the spend by the subscription plan that Claude Code sends as `anthropic.plan`, for example `max`. A subscription has a fixed price, so its row is what the same requests cost on the API, not the bill. Use above the limits of a plan is extra usage at API rates, and no telemetry marks it. "No plan sent" has the other agents, the Claude Code sessions without a plan, and all sessions before 2 December 2026, when Geared started to store the attribute. A second switch shows the same table by month: the last 12 months as columns, with a total row. A link opens the sessions sorted by cost.
-- **Context (`/context`):** what fills the context, and what does it cost? Context read again, context written, new input and output, split from the reported cost by list prices. The spend waterfall (see "Cost charts"), the cost per request by session age, what fills the context, and the savings estimates (see "Savings estimates").
+- **Token cost (`/spend`)** compares the estimated cost of tokens with the budget. Filter by date, team or agent. Group the table by person, team, model, repository, agent, issue or plan. Export the table or download the daily cost lines for a spreadsheet.
+- **Speed and cache (`/spend/usage`)** shows the extra cost of faster modes and the net savings from caching. It uses retained model requests. Older summaries can cover a longer period.
+- **Enterprise spend (`/spend/providers`)** shows Claude Code costs in USD and ChatGPT workspace usage in USD or credits. The ChatGPT total includes products beyond Codex. Only admins can open this page. See [provider setup](operations.md#connect-a-cost-report).
+- **Context (`/context`):** what fills the context, and what does it cost? Context read again, context written, new input and output, split from the reported cost by list prices. The token cost waterfall (see "Cost charts"), the cost per request by session age, what fills the context, and the savings estimates (see "Savings estimates").
 
 Improve:
 
@@ -35,7 +37,7 @@ Workspace:
 
 - **Setup (`/setup`):** the first token, the tokens of the person, the command for each agent, the first event, the configuration that keeps telemetry on, the hooks and the data that Geared received from each agent.
 - **Data health (`/data-health`):** can we trust the numbers? The people who send OpenTelemetry and the hook, the hook coverage, and the signals of each person. Every empty card links here.
-- **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the spend of the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.
+- **Settings (`/settings`):** the monthly budget and the Slack webhook of each team, the estimated token cost for the current month, a button that sends a test digest, and the paid seats of each agent. Only an admin can open it.
 - **Admin (`/admin`):** people, roles, teams and ingest tokens. Only an admin can open it.
 
 Drill pages have no entry of their own. The navigation shows them under their parent:
@@ -43,15 +45,19 @@ Drill pages have no entry of their own. The navigation shows them under their pa
 - **Person (`/people/:email`):** under Adoption. The answer, the adoption stage, the three totals of the person with their change, and changes per human hour and cost per change next to the median of everyone (of the team when teams exist). Then the practices, the findings, the weekly line and the rows. A member opens only their own person page. The header names who can open the page.
 - **Session (`/sessions/:id`):** under Sessions. The anatomy of the session (see "Session anatomy"), then its prompts, model requests, tool calls, decisions and errors, with a running cost.
 - **Tool failures (`/tool-failures`):** under Toolset. The failed calls of one tool or MCP server, by error kind.
-- **Waste (`/waste`):** under Context. The sessions behind one waste step of the spend waterfall, with the waste of each session.
+- **Waste (`/waste`):** under Context. The sessions behind one waste step of the token cost waterfall, with the waste of each session.
 - **Labels (`/labels`):** under Attention. The opt-in labels of your own turns, and the agreement of the labels with the rules by class (see "Labels").
 - **First admin (`/first-admin/<code>`):** adds the first admin with the private code from the setup command. It gives 404 after the first person exists.
 
-Old links still work: `/review` opens Home, `/usage` opens Spend, `/people` opens Adoption, `/outcomes` opens Delivery, `/drivers` and `/configs` open Practices, `/mcp` and `/skills` open Toolset, and `/health` opens Data health.
+Old links still work: `/review` opens Home, `/usage` opens Token cost, `/people` opens Adoption, `/outcomes` opens Delivery, `/drivers` and `/configs` open Practices, `/mcp` and `/skills` open Toolset, and `/health` opens Data health.
 
 ## Metric labels
 
-- Cost on a subscription plan is the API-equivalent price, not money spent.
+- Token cost uses a positive agent estimate or public API prices. The forecast, budget and cost per merge use this metric. Geared keeps [enterprise reports](operations.md#read-the-enterprise-report) separate.
+- Token coverage counts tokens in requests with a known cost. Geared shows unknown coverage when expired requests prevent an exact count.
+- Speed comparisons use list prices for the same model, context length and tokens. Geared excludes requests without a known speed or matching prices.
+- Cache savings equal the discount on reads minus the extra cost of writes. Each comparison uses uncached input at the same speed and context length.
+- Telemetry coverage counts requests with a model, a speed, a session plan or a price. Cache duration coverage counts write tokens because a request can use two durations.
 - The dashboard shows a change from the previous period only when the data covers the whole previous period.
 - Lines of code are volume, not value.
 - Edit accept rate is a signal of tool quality, not of productivity.

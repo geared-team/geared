@@ -546,7 +546,7 @@ defmodule GearedWeb.ChangesLive do
                   These numbers show what changed in the same period. They do not show that this change caused it. The session lists cover whole days, so they can have more sessions than the sample. The change of each row is gray. The rows of {and_join(
                     Enum.map(Impact.metrics(), &elem(&1, 1))
                   )} also show the effect by week, with its 95% band and the verdict of the status line. When the band includes 0, the verdict is within noise. The other rows have no band, so they have no verdict. Below the reach gate ({Reach.gate_percent()}% of the active people in the after window, version {Reach.gate_version()}), the effect waits.
-                  Tooling rows: approvals by hand and skill runs are per main session. A session counts once for each named skill that it ran. The tool failure rate is the share of the tool calls that failed. The repeated context share is the cost of the cache read tokens divided by the cost of all tokens. The model mix is the share of the spend of each of the models with the most spend in both windows.
+                  Tooling rows: approvals by hand and skill runs are per main session. A session counts once for each named skill that it ran. The tool failure rate is the share of the tool calls that failed. The repeated context share is the cost of the cache read tokens divided by the cost of all tokens. The model mix shows each top model’s share of the total token cost across both periods.
                   <span :if={@selected.person}>
                     The change is for one person, so the numbers are the data of that person only, and Geared has no weekly band for one person.
                   </span>

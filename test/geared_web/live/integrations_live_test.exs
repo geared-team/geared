@@ -42,6 +42,92 @@ defmodule GearedWeb.IntegrationsLiveTest do
     end
   end
 
+  test "a stale organization form cannot save a key in the current workspace", %{conn: conn} do
+    conn = login(conn, "admin")
+
+    response =
+      post(conn, ~p"/settings/integrations", %{
+        "workspace" => "another",
+        "chatgpt_secret" => %{"token" => "synthetic"}
+      })
+
+    assert redirected_to(response) == "/settings/integrations"
+    assert Integrations.status(:chatgpt) == :unset
+  end
+
+  test "only admins can read organization costs", %{conn: conn} do
+    assert {:error, {:redirect, %{to: "/"}}} = live(login(conn, "lead"), ~p"/spend/providers")
+  end
+
+  test "monthly reports isolate failures, replace the selected month and respect disconnection",
+       %{conn: conn} do
+    client = Geared.Billing.Client
+    previous = Application.get_env(:geared, client, [])
+    on_exit(fn -> Application.put_env(:geared, client, previous) end)
+
+    Application.put_env(:geared, client,
+      plug: fn req ->
+        case req.host do
+          "api.chatgpt.com" ->
+            if req.query_params["start_time"] == "1767225600" do
+              charge = %{
+                object: "workspace.usage.result",
+                start_time: 1_767_225_600,
+                end_time: 1_767_312_000,
+                totals: %{credits: "1.3375"}
+              }
+
+              Req.Test.json(req, %{
+                data: [charge, charge],
+                has_more: false
+              })
+            else
+              Req.Test.json(req, %{data: [], has_more: false})
+            end
+
+          "api.anthropic.com" ->
+            Plug.Conn.send_resp(req, 403, "")
+        end
+      end
+    )
+
+    conn = login(conn, "admin")
+
+    for {provider, _} <- Integrations.providers() do
+      {:ok, view, _} = live(conn, ~p"/settings/integrations")
+
+      fields = %{"token" => "synthetic-secret"}
+
+      fields =
+        if provider == :chatgpt, do: Map.put(fields, "workspace_id", "ws_123"), else: fields
+
+      view
+      |> form("##{provider}-form", %{"#{provider}_secret" => fields})
+      |> submit_form(conn)
+      |> redirected_to()
+
+      assert Integrations.status(provider) == :saved
+
+      refute Repo.get!(Geared.Integrations.Setting, to_string(provider)).ciphertext =~
+               "synthetic-secret"
+    end
+
+    {:ok, view, _} = live(conn, ~p"/spend/providers?month=2026-01")
+    render_async(view)
+    assert has_element?(view, "#costs-chatgpt", "2.675 credits")
+    assert has_element?(view, "#costs-claude", "Check the key")
+    view |> element("#previous-month") |> render_click()
+    render_async(view)
+    assert has_element?(view, "#costs-chatgpt", "No usage reported")
+    refute has_element?(view, "#costs-chatgpt", "2.675")
+
+    {:ok, settings, _} = live(conn, ~p"/settings/integrations")
+    settings |> element("#clear-chatgpt") |> render_click()
+    {:ok, report, _} = live(conn, ~p"/spend/providers")
+    render_async(report)
+    assert has_element?(report, "#costs-chatgpt", "Connect ChatGPT Enterprise")
+  end
+
   test "members cannot open the page", %{conn: conn} do
     assert {:error, {:redirect, %{to: "/"}}} =
              live(login(conn, "member"), ~p"/settings/integrations")

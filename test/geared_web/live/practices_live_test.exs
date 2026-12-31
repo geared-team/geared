@@ -173,7 +173,7 @@ defmodule GearedWeb.PracticesLiveTest do
     answer = GearedWeb.PracticesLive.answer([row])
 
     assert answer ==
-             "Sessions with subagents cost more per change: $114.00 against $45.00."
+             "Sessions with subagents have a higher token cost per merge: $114.00 against $45.00."
 
     refute answer =~ "interval"
     assert [base, interval, _rule] = GearedWeb.PracticesLive.how_sure([row])
@@ -181,7 +181,7 @@ defmodule GearedWeb.PracticesLiveTest do
     assert interval =~ "95% interval"
 
     lower = %{row | effects: %{cost_per_change: %{difference: -0.5, low: -0.8, high: -0.2}}}
-    assert GearedWeb.PracticesLive.answer([lower]) =~ "cost less per change"
+    assert GearedWeb.PracticesLive.answer([lower]) =~ "have a lower token cost per merge"
 
     noise = %{row | effects: %{cost_per_change: %{difference: 0.1, low: -0.2, high: 0.4}}}
 

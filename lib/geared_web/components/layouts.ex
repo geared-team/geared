@@ -250,12 +250,12 @@ defmodule GearedWeb.Layouts do
               </button>
               <ul id={"nav-#{group.id}-pages"} data-nav-pages class={[leaves(), "collapsed:hidden"]}>
                 <li
-                  :for={{label, path} <- group.pages}
+                  :for={{label, path, key} <- group.pages}
                   data-nav-label={String.downcase(label)}
                   class="group/leaf"
                 >
                   <.link
-                    id={"nav-link-#{slug(label)}"}
+                    id={"nav-link-#{slug(key)}"}
                     navigate={Filters.nav_path(path, @query)}
                     aria-current={path == @current && "page"}
                     phx-click={close_drawer()}
@@ -863,19 +863,29 @@ defmodule GearedWeb.Layouts do
     [
       {"people", "People",
        [{"Adoption", "/adoption"}, {"Attention", "/attention"}, {"Sessions", "/sessions"}]},
-      {"cost", "Cost", [{"Spend", "/spend"}, {"Context", "/context"}]},
+      {"cost", "Cost", [{"Token cost", "/spend"}, {"Context", "/context"}]},
       {"improve", "Improve",
        practices ++
          [{"Toolset", "/toolset"}, {"Permissions", "/permissions"}, {"Changes", "/changes"}]},
       {"workspace", "Workspace", nav_tail(scope)}
     ]
-    |> Enum.map(fn {id, label, pages} -> %{id: id, label: label, pages: pages} end)
+    |> Enum.map(fn {id, label, pages} ->
+      pages =
+        for {name, path} <- pages do
+          key =
+            if id == "workspace", do: String.downcase(name), else: String.trim_leading(path, "/")
+
+          {name, path, key}
+        end
+
+      %{id: id, label: label, pages: pages}
+    end)
   end
 
   @doc "The paths of every page in the navigation of `scope`, in the order of the tree."
   def nav_paths(scope) do
     for({_, path, _} <- @nav_top, do: path) ++
-      for(g <- nav_groups(scope), {_, path} <- g.pages, do: path)
+      for(g <- nav_groups(scope), {_, path, _} <- g.pages, do: path)
   end
 
   # The Workspace pages that are forms, not answers to a question. They do
@@ -928,7 +938,7 @@ defmodule GearedWeb.Layouts do
   # pages have their own path, so they name the page above them.
   @drill_parents %{
     "/tool-failures" => {"/toolset", "Tool failures"},
-    "/spend/outcomes" => {"/spend", "Spend by outcome"},
+    "/spend/outcomes" => {"/spend", "Token cost by outcome"},
     "/waste" => {"/spend", "Waste"},
     "/labels" => {"/attention", "Labels"}
   }

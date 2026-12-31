@@ -70,14 +70,14 @@ defmodule GearedWeb.PeopleLive do
       },
       %{
         key: "cost",
-        label: "Cost (USD per delivery)",
+        label: "Token cost per merge (USD)",
         numeric: true,
         csv: & &1.spend_per_delivery
       },
       %{key: "size", label: "Median size (lines)", numeric: true, csv: & &1.median_size},
       %{key: "deliveries", label: "Deliveries", numeric: true, csv: & &1.deliveries},
       %{key: "hours", label: "Human hours", numeric: true, csv: & &1.human_hours},
-      %{key: "spend", label: "Spend (USD)", numeric: true, csv: & &1.spend},
+      %{key: "spend", label: "Token cost (USD)", numeric: true, csv: & &1.spend},
       %{key: "sessions", label: "Sessions", numeric: true, csv: & &1.sessions},
       %{key: nil, label: "Small sample", numeric: false, csv: &small_sample/1}
     ]
@@ -258,7 +258,7 @@ defmodule GearedWeb.PeopleLive do
     )
   end
 
-  # The merged changes of the window, with the spend and the merges of
+  # The merged changes of the window, with the token cost and the merges of
   # each bucket of the frame (`GearedWeb.DeliveryViz.frame/2`).
   defp merged_lanes(filters) do
     changes = Outcomes.merged(filters)
@@ -409,7 +409,7 @@ defmodule GearedWeb.PeopleLive do
             </span>
           </p>
           <p class="mt-1 text-xs text-muted-foreground">
-            Spend per merged PR includes unmerged work.
+            Token cost per merge includes unmerged work.
             <span :if={@merged.laid.kind == :teams}>Select a team to see its members.</span>
             <span :if={@merged.markers != []}>Dashed lines mark changes.</span>
           </p>
@@ -616,7 +616,7 @@ defmodule GearedWeb.PeopleLive do
           range={@range}
         />
         <p class="mt-2 text-xs text-muted-foreground">
-          "Show outcomes" adds the changes per human hour, the cost per change and the median size. The small bars compare each person with the largest value in the table.
+          "Show outcomes" adds the changes per human hour, the token cost per merge and the median size. The small bars compare each person with the largest value in the table.
         </p>
       </.card>
 

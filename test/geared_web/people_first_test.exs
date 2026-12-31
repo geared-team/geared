@@ -135,7 +135,7 @@ defmodule GearedWeb.PeopleFirstTest do
         {:ok, view, _} = live(conn, page)
         refute has_element?(view, "#team-filter"), "#{page} shows the team filter"
         refute has_element?(view, "#by-team"), "#{page} shows By team"
-        refute has_element?(view, "#split-team"), "#{page} shows the spend by team"
+        refute has_element?(view, "#split-team"), "#{page} shows the token cost by team"
       end
     end
 

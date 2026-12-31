@@ -84,7 +84,7 @@ defmodule GearedWeb.ContextLive do
 
       <GearedWeb.ChartLinks.explore section={:context} range={@range} access={@access} />
 
-      <.card id="by-type" title="Spend by token type">
+      <.card id="by-type" title="Token cost by token type">
         <div class="mb-4 flex h-4 gap-0.5 overflow-hidden rounded-sm">
           <div
             :for={{key, _, _, color} <- @types}
@@ -97,7 +97,7 @@ defmodule GearedWeb.ContextLive do
             <tr>
               <.th>Token type</.th>
               <.th numeric>Tokens</.th>
-              <.th numeric>Cost</.th>
+              <.th numeric>Token cost</.th>
               <.th numeric>Share of cost</.th>
             </tr>
           </thead>
@@ -269,7 +269,7 @@ defmodule GearedWeb.ContextLive do
       </p>
       <.how id="savings-combined-how" class="mt-1">
         <p>
-          The rules overlap, so the total counts each request once, at its largest estimate. Where an agent reports a cost, Geared scales the list price to that cost. These are estimates, not measured spend, and Geared never adds them to the spend totals.
+          The rules overlap, so the total counts each request once, at its largest estimate. Where an agent reports a cost, Geared scales the list price to that cost. Geared excludes these potential savings from token cost totals.
         </p>
       </.how>
     </div>

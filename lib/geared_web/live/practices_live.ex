@@ -117,7 +117,7 @@ defmodule GearedWeb.PracticesLive do
 
   @words %{
     delivery_rate: {"deliver more often", "deliver less often"},
-    cost_per_change: {"cost more per change", "cost less per change"}
+    cost_per_change: {"have a higher token cost per merge", "have a lower token cost per merge"}
   }
 
   @doc """

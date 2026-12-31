@@ -36,13 +36,19 @@ defmodule GearedWeb.HomeLiveTest do
   test "home answers the question, with the four totals and the breakdown", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
-    # Only OpenTelemetry and no linked pull request: Spend and Human time still
+    # Only OpenTelemetry and no linked pull request: Token cost and Human time still
     # answer, and Delivered names the next step.
     refute has_element?(view, "#answer-text", "$2.50")
     assert has_element?(view, "#answer-text", "Install the hook")
     assert has_element?(view, "#total-spend-value", "$2.50")
     assert has_element?(view, "#totals-how summary", "How are these totals calculated?")
-    assert has_element?(view, "#totals-how #total-spend-metric", "at API list price")
+
+    assert has_element?(
+             view,
+             "#totals-how #total-spend-metric",
+             "Your actual bill can differ"
+           )
+
     assert has_element?(view, "#total-deliveries-value", "0")
     assert has_element?(view, "#total-deliveries-hint", "Install the hook")
     assert has_element?(view, "#total-human_hours")
@@ -122,7 +128,7 @@ defmodule GearedWeb.HomeLiveTest do
     assert redirected_to(get(conn, "/review?range=90d")) == "/?range=90d"
   end
 
-  test "the cost answer and the cost flow show the same spend", %{conn: conn} do
+  test "the cost answer and the cost flow show the same token cost", %{conn: conn} do
     # Codex reports more cached tokens than input tokens.
     Geared.Ingest.ingest("logs", %{
       "resourceLogs" => [
@@ -225,7 +231,7 @@ defmodule GearedWeb.HomeLiveTest do
     end
   end
 
-  test "Leverage and the cost per change warn when they got better because the deliveries got smaller",
+  test "Leverage and the token cost per merge warn when they got better because the deliveries got smaller",
        %{conn: conn} do
     now = DateTime.utc_now()
     # The data starts before the previous 7 days, so the answers have a change.
@@ -247,7 +253,7 @@ defmodule GearedWeb.HomeLiveTest do
     assert has_element?(
              view,
              "#total-spend-warning",
-             "The median size fell by 63%, so part of the drop in cost per change"
+             "The median size fell by 63%, so part of the drop in token cost per merge"
            )
   end
 

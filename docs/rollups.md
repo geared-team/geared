@@ -44,7 +44,17 @@ Stop old workers before starting the new version. The worker checks the stored v
 
 The worker processes history one day at a time, newest first. Reports can read raw rows for periods that still need summaries. Retention pauses deletion during the backfill.
 
-A price change follows a separate path. `Geared.Rollups.reprice/0` saves the new price fingerprint and queues sessions with estimated or missing prices in one transaction. Expired history keeps its earlier prices.
+A price change follows a separate path. `Geared.Rollups.reprice/0` saves the new price fingerprint and queues hours with complete request data in one transaction. The worker also updates the token breakdown for costs that agents report. Hours with expired requests keep their previous prices.
+
+## Token coverage and older summaries
+
+Version 4 counts the tokens of each request that has a cost. This includes reported costs, estimates and valid zero costs. The count includes input, output, cache reads and cache writes. For example, two requests use 10 and 990 tokens. If only the first request has a cost, coverage is 1%.
+
+The migration adds a nullable `priced_tokens` column to `session_hours` and `session_days`. The upgrade from versions 1 through 3 queues the retained request hours even when the price fingerprint has not changed. It keeps the existing backfill position. A price update changes the cost fields without replacing earlier activity metrics.
+
+The worker compares the retained request count with the stored count for each session hour. If requests have expired, the hour keeps its stored totals. An older hour with tokens and no measured count makes coverage unknown for the whole day and any report that includes it. An hour without tokens does not affect coverage.
+
+`Geared.Analytics.priced/1` returns `token_coverage_exact?: false` and sets both `priced_tokens` and `share` to `nil` for unknown coverage. Reports still show the total tokens and recorded spend. A report with no tokens has zero priced tokens and no percentage.
 
 ## Design and measurements
 

@@ -26,7 +26,7 @@ defmodule GearedWeb.AnswersTest do
 
   defp context(github \\ :ok, coverage \\ @full), do: %{github: github, coverage: coverage}
 
-  test "a full period gives a ratio and a cost per change, with changes" do
+  test "a full period gives a ratio and a token cost per merge, with changes" do
     now = numbers(deliveries: 20, human_hours: 10.0)
     before = %{now | ratio: 1.0, spend_per_delivery: 100.0}
     intervals = %{leverage: {0.5, 1.5}, cost_per_change: {-70.0, -30.0}}
@@ -81,13 +81,13 @@ defmodule GearedWeb.AnswersTest do
     assert size.(numbers(median_size: 50, sized: 10), %{before | sized: 9}).warning == nil
   end
 
-  test "the cost per change warns when it fell and the median size of all changes fell by 25% or more" do
+  test "the token cost per merge warns when it fell and the median size of all changes fell by 25% or more" do
     before = numbers(spend_per_delivery: 80.0, median_size_all: 200, sized_all: 10)
     warning = fn now, previous -> Answers.answers(now, previous, context()).friction.warning end
     smaller = &numbers(median_size_all: &1, sized_all: 10)
 
     assert warning.(smaller.(150), before) =~
-             "The median size fell by 25%, so part of the drop in cost per change"
+             "The median size fell by 25%, so part of the drop in token cost per merge"
 
     assert warning.(smaller.(151), before) == nil
     assert warning.(%{smaller.(100) | spend_per_delivery: 90.0}, before) == nil
@@ -162,7 +162,7 @@ defmodule GearedWeb.AnswersTest do
       assert o.tone == :better
 
       assert o.text ==
-               "Agents delivered 20 changes for $400.00 and 10.0 h of your people. That is $50.00 for each change. Compared with the period before: more changes per human hour. The cost per change moved too little to be sure."
+               "Agents delivered 20 changes for $400.00 and 10.0 h of your people. Token cost per merge was $50.00. Compared with the period before: more changes per human hour. The token cost per merge moved too little to be sure."
 
       assert overall(%{spend_per_delivery: 25.0}, %{cost_per_change: {0.5, 1.5}}).tone == :worse
     end
@@ -177,7 +177,7 @@ defmodule GearedWeb.AnswersTest do
       assert o.tone == :mixed
 
       assert o.text =~
-               "Compared with the period before: more changes per human hour and a higher cost per change."
+               "Compared with the period before: more changes per human hour and a higher token cost per merge."
 
       refute o.text =~ "moved too little"
 
@@ -185,17 +185,17 @@ defmodule GearedWeb.AnswersTest do
       assert noise.tone == :noise
 
       assert noise.text =~
-               "Compared with the period before, the changes per human hour and the cost per change moved too little to be sure."
+               "Compared with the period before, the changes per human hour and the token cost per merge moved too little to be sure."
 
       # A ratio without a value in the period before has no change, so the
       # sentence does not name it.
       no_before = overall(%{ratio: nil}, %{})
 
       assert no_before.text =~
-               "Compared with the period before, the cost per change moved too little to be sure."
+               "Compared with the period before, the token cost per merge moved too little to be sure."
     end
 
-    test "without a delivery, says what Spend and Human time were and names the next step" do
+    test "without a delivery, says what Token cost and Human time were and names the next step" do
       none = numbers(deliveries: 0, ratio: nil, spend_per_delivery: nil)
       overall = &Answers.overall(none, Answers.answers(none, nil, context(&1)))
 

@@ -140,7 +140,9 @@ defmodule Geared.NotifyTest do
       assert [digest] = Enum.filter(due, &(&1.kind == "digest"))
       assert digest.payload.text =~ "Geared weekly digest: platform"
       assert [%{threshold: 80, webhook: @webhook} = alert] = alerts(due)
-      assert alert.payload.text =~ "Team platform spent $85.00 of the $100.00 budget for 2026-11"
+
+      assert alert.payload.text =~
+               "Team platform used $85.00 of the $100.00 token budget for 2026-11"
 
       # The state is in Postgres, so a restarted scheduler finds nothing to send.
       record_all(due, :sent, now)
@@ -154,11 +156,11 @@ defmodule Geared.NotifyTest do
       # A new month starts from zero spend.
       session("c", "platform", 90.0, ~U[2026-12-02 10:00:00Z])
       assert [alert] = alerts(Notify.due(~U[2026-12-02 12:00:00Z]))
-      assert alert.payload.text =~ "$90.00 of the $100.00 budget for 2026-12"
+      assert alert.payload.text =~ "$90.00 of the $100.00 token budget for 2026-12"
       assert alert.threshold == 80
     end
 
-    test "the budget for all teams counts all spend, and a team without a webhook uses the global one" do
+    test "the budget for all teams counts all token cost, and a team without a webhook uses the global one" do
       global = setting(%{"team" => "", "budget_usd" => "50", "slack_webhook" => @webhook})
       setting(%{"team" => "data", "budget_usd" => "10"})
       session("a", "platform", 30.0, ~U[2026-11-20 10:00:00Z])
@@ -166,8 +168,8 @@ defmodule Geared.NotifyTest do
 
       alerts = alerts(Notify.due(~U[2026-11-20 12:00:00Z]))
 
-      assert Enum.count(texts(alerts), &(&1 =~ "The org spent $60.00")) == 2
-      assert Enum.count(texts(alerts), &(&1 =~ "Team data spent $30.00")) == 2
+      assert Enum.count(texts(alerts), &(&1 =~ "The org used $60.00")) == 2
+      assert Enum.count(texts(alerts), &(&1 =~ "Team data used $30.00")) == 2
       assert length(alerts) == 4
       assert Enum.all?(alerts, &(&1.webhook == @webhook and &1.setting.id == global.id))
     end
@@ -187,7 +189,7 @@ defmodule Geared.NotifyTest do
       assert length(alerts) == 6
     end
 
-    test "only an admin opens the settings page with the spend of each team", %{conn: conn} do
+    test "only an admin opens the settings page with the token cost of each team", %{conn: conn} do
       setting(%{"team" => "data", "budget_usd" => "10"})
       session("d1", "data", 4.0, DateTime.add(DateTime.utc_now(), -60))
 
@@ -314,14 +316,14 @@ defmodule Geared.NotifyTest do
     assert head == """
            Geared weekly digest: platform
 
-           The last 7 days, compared with the 7 days before. Spend is at API list price.
+           The last 7 days, compared with the 7 days before. Token cost uses agent estimates or API list prices. Your actual bill can differ.
 
            Delivered: 1 (↑ 0%, within noise).
-           Spend: $30.00 (↑ 50%).
+           Token cost: $30.00 (↑ 50%).
            Human time: 0.1 h (↑ 100%).
            Agent time: 1.5 h (↑ 50%).
 
-           Changes per human hour: 12.00 / h (1 interactive change in 0.1 h, ↓ 50%, within noise, Low confidence: 1 change). All spend per merged PR: $30.00 ($30.00 for 1 change, ↑ 50%, within noise, Low confidence: 1 change).\
+           Changes per human hour: 12.00 / h (1 interactive change in 0.1 h, ↓ 50%, within noise, Low confidence: 1 change). Token cost per merge: $30.00 ($30.00 for 1 change, ↑ 50%, within noise, Low confidence: 1 change).\
            """
 
     assert findings =~ "Open the home page: #{GearedWeb.Endpoint.url()}/?range=7d&team=platform"
@@ -362,7 +364,7 @@ defmodule Geared.NotifyTest do
            end)
   end
 
-  test "the digest gives the lines merged and warns when the cost per change fell with smaller changes" do
+  test "the digest gives the lines merged and warns when the token cost per merge fell with smaller changes" do
     now = DateTime.utc_now(:second)
     session("old", "platform", 1.0, DateTime.add(now, -20 * 86_400))
     session("before", "platform", 100.0, DateTime.add(now, -10 * 86_400))
@@ -378,7 +380,7 @@ defmodule Geared.NotifyTest do
     assert text =~ "Lines merged: 500 lines (↓ 75%)"
 
     assert text =~
-             "The median size fell by 75%, so part of the drop in cost per change can come from smaller changes."
+             "The median size fell by 75%, so part of the drop in token cost per merge can come from smaller changes."
   end
 
   test "without a delivery, the digest says why and has no ratio line" do
@@ -444,7 +446,7 @@ defmodule Geared.NotifyTest do
       title: "Geared weekly digest: a&b",
       no_data_since: nil,
       window: "The last 7 days.",
-      totals: [%{name: "Spend", value: "$1.00", change: nil, extra: nil}],
+      totals: [%{name: "Token cost", value: "$1.00", change: nil, extra: nil}],
       ratios: [],
       notes: ["x < y"],
       findings: [%{title: "Allow <tool>", detail: "d", url: "http://localhost:4002/permissions"}],
@@ -455,7 +457,7 @@ defmodule Geared.NotifyTest do
     texts = for %{text: %{text: t}} <- payload.blocks, do: t
     notes = for %{type: "context", elements: [%{text: t}]} <- payload.blocks, do: t
 
-    assert "*Spend*: $1.00." in texts
+    assert "*Token cost*: $1.00." in texts
     assert "x &lt; y" in notes
     assert "*<http://localhost:4002/permissions|Allow &lt;tool&gt;>*\nd" in texts
     assert payload.text =~ "x < y"
@@ -472,7 +474,7 @@ defmodule Geared.NotifyTest do
 
   defp kind(messages, kind), do: Enum.filter(messages, &(&1.kind == kind))
 
-  test "the forecast alert fires once a month, before the spend passes the budget" do
+  test "the forecast alert fires once a month, before the token cost passes the budget" do
     setting(%{"team" => "platform", "budget_usd" => "100", "slack_webhook" => @webhook})
     now = ~U[2026-11-20 12:00:00Z]
 
@@ -487,7 +489,7 @@ defmodule Geared.NotifyTest do
     assert forecast.webhook == @webhook
 
     assert forecast.payload.text =~
-             ~r/Forecast alert: Team platform will spend about \$10\d\.\d\d in 2026-11 .* The budget is \$100\.00\. The spend so far is \$70\.00\./
+             ~r/Forecast alert: Team platform has a projected token cost of \$10\d\.\d\d in 2026-11 .* The budget is \$100\.00\. The token cost so far is \$70\.00\./
 
     record_all([forecast], :sent, now)
     assert kind(Notify.due(DateTime.add(now, 300)), "forecast") == []
@@ -510,7 +512,7 @@ defmodule Geared.NotifyTest do
     assert %{team: "platform", period: "2026-11-20"} = spike
 
     assert spike.payload.text =~
-             "Spike alert: Team platform spent $60.00 today, 2026-11-20. That is 6.0 times the median day of the 14 days before ($10.00)."
+             "Spike alert: Team platform used $60.00 in tokens today, 2026-11-20. That is 6.0 times the median day of the 14 days before ($10.00)."
 
     # More spend on the same day sends no second message.
     record_all([spike], :sent, now)

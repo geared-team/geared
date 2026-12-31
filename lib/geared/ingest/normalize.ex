@@ -100,14 +100,24 @@ defmodule Geared.Ingest.Normalize do
   end
 
   defp event_kind("claude_code.api_request", a) do
+    short = max(int(a["cache_creation_5m_tokens"]), 0)
+    long = max(int(a["cache_creation_1h_tokens"]), 0)
+    total = max(int(a["cache_creation_tokens"] || short + long), 0)
+
+    # Older responses can have a total without a breakdown. Never add the split to the total.
+    split? = short + long == total and total > 0
+
     {"request",
      compact(%{
        "model" => a["model"],
        "input_tokens" => int(a["input_tokens"]),
        "output_tokens" => int(a["output_tokens"]),
        "cache_read_tokens" => int(a["cache_read_tokens"]),
-       "cache_creation_tokens" => int(a["cache_creation_tokens"]),
-       "cost_usd" => float(a["cost_usd"]),
+       "cache_creation_tokens" => total,
+       "cache_creation_5m_tokens" => if(split?, do: short),
+       "cache_creation_1h_tokens" => if(split?, do: long),
+       "speed" => speed(a["speed"]),
+       "cost_usd" => claude_cost(a),
        "duration_ms" => int(a["duration_ms"]),
        "ttft_ms" => int(a["ttft_ms"]),
        "request_id" => a["request_id"],
@@ -129,6 +139,7 @@ defmodule Geared.Ingest.Normalize do
       "reasoning_tokens" => int(a["reasoning_token_count"]),
       "cache_read_tokens" => cached,
       "cache_creation_tokens" => written,
+      "speed" => speed(a["service_tier"]),
       "ttft_ms" => int(a["ttft_ms"])
     }
 
@@ -440,10 +451,20 @@ defmodule Geared.Ingest.Normalize do
 
   def skill_name(_name), do: nil
 
+  defp claude_cost(attrs) do
+    usd = attrs["cost_usd"] && number(attrs["cost_usd"]) * 1.0
+    micros = int(attrs["cost_usd_micros"])
+
+    if (usd || 0) <= 0 and micros > 0, do: micros / 1_000_000, else: usd
+  end
+
+  defp speed(value) when value in ["fast", "priority"], do: "fast"
+  defp speed(value) when value in ["normal", "standard", "default"], do: "normal"
+  defp speed("ultrafast"), do: "ultrafast"
+  defp speed(_), do: nil
+
   defp int(nil), do: 0
   defp int(v), do: v |> number() |> trunc()
-  defp float(nil), do: nil
-  defp float(v), do: number(v) * 1.0
   defp blank_to_nil(""), do: nil
   defp blank_to_nil(v), do: v
   defp compact(map), do: Map.reject(map, fn {_k, v} -> is_nil(v) end)

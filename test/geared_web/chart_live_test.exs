@@ -3,6 +3,34 @@ defmodule GearedWeb.ChartLiveTest do
   import Phoenix.LiveViewTest
   import Geared.AccountsFixtures
 
+  test "the output chart scales its guides and keeps overlapping people separately accessible" do
+    for {hours, rate} <- [{9, "2.0"}, {90, "0.2"}] do
+      rows =
+        for name <- ["ana", "sam"] do
+          %{person: name <> "@example.com", human_hours: hours, interactive: 20, team: name}
+        end
+
+      chart =
+        render_component(&GearedWeb.ComparisonCharts.chart/1,
+          id: "1b",
+          data: %{rows: rows, previous: nil},
+          params: %{},
+          query: %{range: "30d"},
+          teams: true
+        )
+        |> LazyHTML.from_fragment()
+
+      assert Enum.count(LazyHTML.query(chart, "svg a circle")) == 2
+      assert Enum.count(LazyHTML.query(chart, "svg text[aria-hidden]")) == 1
+
+      guides =
+        LazyHTML.query(chart, ".rate-guide text") |> Enum.map(&String.trim(LazyHTML.text(&1)))
+
+      assert length(guides) == 4
+      assert "#{rate} / h" in guides
+    end
+  end
+
   test "a member can open their time chart but cannot compare people or read someone else's chart",
        %{conn: conn} do
     member = user_fixture(role: "member", email: "one@acme.com")

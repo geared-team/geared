@@ -770,6 +770,93 @@ defmodule Geared.RollupsTest do
     assert_same(late, windows(base))
   end
 
+  test "coverage counts tokens per request across raw, hourly and daily reads" do
+    day = DateTime.new!(Date.add(Date.utc_today(), -2), ~T[00:00:00])
+    at = DateTime.add(day, 60)
+
+    log("claude_code.api_request", "mixed", at, "data",
+      model: "unknown",
+      cost_usd: 0.25,
+      input_tokens: 1,
+      output_tokens: 2,
+      cache_read_tokens: 3,
+      cache_creation_tokens: 4
+    )
+
+    log("claude_code.api_request", "mixed", DateTime.add(at, 1), "data",
+      model: "unknown",
+      input_tokens: 990
+    )
+
+    assert Rollups.run() == 1
+
+    for seconds <- [120, 3600, 86_400] do
+      filters = %{teams: ["data"], since: day, until: DateTime.add(day, seconds)}
+
+      assert %{
+               tokens: 1000,
+               priced_tokens: 10,
+               share: 0.01,
+               token_coverage_exact?: true,
+               at_least?: true
+             } =
+               Analytics.priced(filters)
+    end
+  end
+
+  test "the upgrade keeps a partially expired hour unknown when it rebuilds the same day" do
+    day = DateTime.new!(Date.add(Date.utc_today(), -60), ~T[00:00:00])
+    filters = %{teams: :all, since: day, until: DateTime.add(day, 1, :day)}
+
+    for {second, tokens} <- [{10, 100}, {20, 200}, {3600, 500}] do
+      log("claude_code.api_request", "history", DateTime.add(day, second), "data",
+        cost_usd: 1,
+        input_tokens: tokens
+      )
+    end
+
+    assert Rollups.run() == 1
+    Repo.query!("UPDATE rollup_state SET version = 3")
+    Repo.query!("UPDATE session_hours SET priced_tokens = NULL")
+    Repo.query!("UPDATE session_days SET priced_tokens = NULL")
+    Geared.Retention.delete_before(DateTime.add(day, 15))
+
+    assert Rollups.upgrade()
+    assert Rollups.run() == 1
+    refute Rollups.upgrade()
+
+    assert %{tokens: 800, cost: 3.0, priced_tokens: nil, share: nil, token_coverage_exact?: false} =
+             Analytics.priced(filters)
+
+    assert %{tokens: 300, priced_tokens: nil, token_coverage_exact?: false} =
+             Analytics.priced(%{filters | until: DateTime.add(day, 1, :hour)})
+
+    assert %{tokens: 500, priced_tokens: 500, share: 1.0, token_coverage_exact?: true} =
+             Analytics.priced(%{filters | since: DateTime.add(day, 1, :hour)})
+  end
+
+  test "repricing a complete request set preserves earlier metrics that expired in the same hour" do
+    hour = DateTime.add(DateTime.utc_now(), -60, :day) |> Rollups.floor_hour()
+    metric("claude_code.active_time.total", "retained", hour, "data", 30.0, type: "user")
+
+    log("claude_code.api_request", "retained", DateTime.add(hour, 60), "data",
+      cost_usd: 1,
+      input_tokens: 50
+    )
+
+    assert Rollups.run() == 1
+    Repo.query!("UPDATE session_hours SET priced_tokens = NULL")
+    Repo.query!("UPDATE rollup_state SET version = 3")
+    Geared.Retention.delete_before(DateTime.add(hour, 30))
+    assert Rollups.upgrade()
+    assert Rollups.run() == 1
+
+    for table <- ~w(session_hours session_days) do
+      assert [[30.0, 50]] =
+               Repo.query!("SELECT m_human_seconds, priced_tokens FROM #{table}").rows
+    end
+  end
+
   test "the timing upgrade preserves the raw backfill position and runs only once" do
     Ingest.ingest("logs", Geared.Fixtures.otlp("claude_logs"))
     before = Rollups.floor_hour(DateTime.utc_now())

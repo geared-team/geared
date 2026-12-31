@@ -63,8 +63,8 @@ defmodule GearedWeb.TableTest do
 
   test "the CSV rounds money to cents and other numbers to 4 decimals, never with an exponent" do
     columns = [
-      %{key: nil, label: "Spend (USD)", numeric: true, csv: & &1.cost},
-      %{key: nil, label: "Share of spend (%)", numeric: true, csv: & &1.share}
+      %{key: nil, label: "Token cost (USD)", numeric: true, csv: & &1.cost},
+      %{key: nil, label: "Share of token cost (%)", numeric: true, csv: & &1.share}
     ]
 
     rows = [
@@ -75,7 +75,7 @@ defmodule GearedWeb.TableTest do
     ]
 
     assert csv(columns, rows) ==
-             "Spend (USD),Share of spend (%)\r\n" <>
+             "Token cost (USD),Share of token cost (%)\r\n" <>
                "5024.22,0.0\r\n" <>
                "0.00,12.3457\r\n" <>
                "0.00,1000000000000000000000.0\r\n" <>

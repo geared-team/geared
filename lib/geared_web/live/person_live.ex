@@ -4,16 +4,16 @@ defmodule GearedWeb.PersonLive do
   `docs/archive/vision.md`:
 
   1. The answer: the adoption stage of the person and its change from the
-     previous window, then the delivered changes, the spend and the human
+     previous window, then the delivered changes, the token cost and the human
      time.
   2. The coaching summary: the adoption stage with the active days of each
      week (`Geared.Analytics.Stages`) and the three totals of the person,
-     Delivered, Spend and Human time,
+     Delivered, Token cost and Human time,
      with their change. The totals are the cells of
      `GearedWeb.Review.period/5` for the person, the same function as the
      cards of the home page.
   3. The "Show outcomes" switch (`outcomes=1`), as on the adoption page.
-     When it is on, the changes per human hour and the cost per change
+     When it is on, the changes per human hour and the token cost per merge
      show next to the median of everyone, and the practices next to the
      same median (`Geared.Analytics.Practices`).
   4. What to change: the top findings for the person, at most one of each
@@ -354,7 +354,7 @@ defmodule GearedWeb.PersonLive do
   end
 
   # "You delivered 12 changes with agents in the last 30 days, 20% more
-  # than the 30 days before. Spend was $340.00 at API list price, and human
+  # than the 30 days before. Token cost was $340.00 based on agent estimates or API list prices, and human
   # time was 9.5 h."
   defp answer(who, total, previous, range, filters) do
     change =

@@ -80,7 +80,7 @@ defmodule GearedWeb.ExportControllerTest do
     assert length(rows) == 55
     assert column(header, rows, "Team") |> Enum.uniq() == ["web"]
 
-    cost = header |> column(rows, "Cost (USD)") |> Enum.sum_by(&String.to_float/1)
+    cost = header |> column(rows, "Token cost (USD)") |> Enum.sum_by(&String.to_float/1)
     assert_in_delta cost, 770.0, 1.0e-6
   end
 
@@ -165,7 +165,9 @@ defmodule GearedWeb.ExportControllerTest do
     )
   end
 
-  test "the cost lines CSV has a day column and adds up to the spend of the page", %{conn: conn} do
+  test "the cost lines CSV has a day column and adds up to the token cost of the page", %{
+    conn: conn
+  } do
     request("s1", "ana@acme.com", "claude-sonnet-5-5", 1 / 3)
     request("s2", "bo@acme.com", "claude-opus-5-5", 2.1)
     # A model without a list price keeps its cost whole.
@@ -177,14 +179,15 @@ defmodule GearedWeb.ExportControllerTest do
     {header, rows} = csv(conn, ~p"/export/cost-lines?range=7d")
 
     assert header ==
-             ~w(Day Person Team Agent Model Repository) ++ ["Token type", "Tokens", "Spend (USD)"]
+             ~w(Day Person Team Agent Model Repository) ++
+               ["Token type", "Tokens", "Token cost (USD)"]
 
     assert Enum.all?(column(header, rows, "Day"), &match?({:ok, _}, Date.from_iso8601(&1)))
 
     range = GearedWeb.DateRange.parse(%{"range" => "7d"}, "30d")
     access = %{teams: :all, chosen_teams: nil, person: nil, agent: nil, visible: :all}
     spend = Geared.Analytics.headline(GearedWeb.DateRange.filters(range, access)).cost
-    costs = for c <- column(header, rows, "Spend (USD)"), c != "", do: String.to_float(c)
+    costs = for c <- column(header, rows, "Token cost (USD)"), c != "", do: String.to_float(c)
     # Each line is rounded to cents.
     assert_in_delta Enum.sum(costs), spend, length(rows) * 0.005
     assert_in_delta spend, 1 / 3 + 2.35, 1.0e-9
@@ -201,7 +204,7 @@ defmodule GearedWeb.ExportControllerTest do
     # Its tokens stay on their types, and its cost is on one line.
     mystery = Enum.filter(lines, &(&1["Model"] == "mystery-model"))
 
-    assert Enum.map(mystery, &{&1["Token type"], &1["Tokens"], &1["Spend (USD)"]}) == [
+    assert Enum.map(mystery, &{&1["Token type"], &1["Tokens"], &1["Token cost (USD)"]}) == [
              {"input", "1001", ""},
              {"cache read", "20000", ""},
              {"cache write", "4000", ""},

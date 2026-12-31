@@ -3,8 +3,8 @@ defmodule Geared.Notify.Digest do
   The weekly digest of one team, or of the whole org when the team is nil.
   It follows the home page for the last 7 days:
 
-  1. Delivered, Spend, Human time and Agent time, with their changes from the 7 days before.
-  2. The ratios on one line: changes per human hour and cost per change,
+  1. Delivered, Token cost, Human time and Agent time, with their changes from the 7 days before.
+  2. The ratios on one line: changes per human hour and token cost per merge,
      with their base counts.
   3. The focus findings of the home page (`Geared.Analytics.Trim.focus/1`),
      and a link to the home page.
@@ -113,7 +113,9 @@ defmodule Geared.Notify.Digest do
     "#{cell.name}: #{cell.value}#{paren}."
   end
 
-  defp window(digest), do: "#{digest.window} Spend is at API list price."
+  defp window(digest),
+    do:
+      "#{digest.window} Token cost uses agent estimates or API list prices. Your actual bill can differ."
 
   defp ratios(%{ratios: []}), do: nil
   defp ratios(digest), do: Enum.map_join(digest.ratios, " ", &ratio_text/1)

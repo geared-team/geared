@@ -27,7 +27,9 @@ defmodule GearedWeb.SpendSpikeTest do
     ])
   end
 
-  test "the spend page names the spike day of its agent and links its sessions", %{conn: conn} do
+  test "the Token cost page names the spike day of its agent and links its sessions", %{
+    conn: conn
+  } do
     # $10 a day for each agent from Nov 6 to Nov 20, at noon in Sao Paulo.
     for d <- 6..20, agent <- ~w(claude_code codex) do
       at = DateTime.new!(Date.new!(2026, 11, d), ~T[15:00:00], "Etc/UTC")
@@ -45,7 +47,7 @@ defmodule GearedWeb.SpendSpikeTest do
     assert has_element?(
              view,
              "#spend-spike",
-             "Spend on Nov 20: $120.00, 6.0 times the prior daily median."
+             "Token cost on Nov 20: $120.00, 6.0 times the prior daily median."
            )
 
     assert has_element?(

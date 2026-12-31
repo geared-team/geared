@@ -4,6 +4,43 @@ defmodule GearedWeb.DashboardLiveTest do
   import Phoenix.LiveViewTest
   import Geared.Fixtures
 
+  test "speed and cache keep the agent and range and separate missing speeds", %{conn: conn} do
+    events =
+      for {speed, agent} <- [{"fast", "claude_code"}, {nil, "claude_code"}, {"normal", "codex"}] do
+        %{
+          source: "otel",
+          source_key: "speed-#{speed}",
+          agent: agent,
+          name: "claude_code.api_request",
+          kind: "request",
+          session_id: "usage-#{speed}",
+          time: DateTime.add(DateTime.utc_now(), -300),
+          data: %{
+            "model" => "claude-opus-5-5",
+            "speed" => speed,
+            "cache_read_tokens" => 200_000,
+            "cache_creation_tokens" => 100_000,
+            "cache_creation_1h_tokens" => 60_000,
+            "cache_creation_5m_tokens" => 40_000,
+            "output_tokens" => 1000
+          },
+          attributes: %{}
+        }
+      end
+
+    Geared.Activity.insert(Geared.Activity.Event, events)
+    {:ok, dashboard, _} = live(conn, ~p"/spend?range=7d&agent=claude_code")
+    assert has_element?(dashboard, "#token-usage[href*='range=7d'][href*='agent=claude_code']")
+    {:ok, view, _} = live(conn, ~p"/spend/usage?range=7d&agent=claude_code")
+    render_async(view, 5000)
+    assert has_element?(view, "#speed-fast", "$0.74")
+    assert has_element?(view, "#speed-unknown", "Not reported")
+    refute has_element?(view, "#speed-normal")
+    assert has_element?(view, "#cache-cost", "$1.44")
+    assert has_element?(view, "#request-coverage", "1 of 2")
+    assert has_element?(view, "#back-to-cost[href*='range=7d'][href*='agent=claude_code']")
+  end
+
   test "shows new telemetry without a reload", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/spend?range=all&split=model")
     assert has_element?(view, "#empty")
@@ -18,13 +55,13 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(
              view,
              "#answer-text",
-             "<$0.01 at API list price in all the data."
+             "<$0.01 based on agent estimates or API list prices in all the data."
            )
 
     assert has_element?(view, "#chart-cost svg")
   end
 
-  test "the spend page and the person page open on the last 30 days", %{conn: conn} do
+  test "the Token cost page and the person page open on the last 30 days", %{conn: conn} do
     Geared.Ingest.ingest("logs", otlp("claude_logs"))
 
     for path <- [~p"/spend", ~p"/people/ana@acme.dev"] do
@@ -66,7 +103,7 @@ defmodule GearedWeb.DashboardLiveTest do
     # The spend is on one recent day: too little history for a forecast.
     assert has_element?(view, "#burn-thin", "Forecast needs 2 weeks of data. It has")
     assert has_element?(view, "#outlook-month", "more weeks of data")
-    assert has_element?(view, "#answer-forecast", "of the $10.00 budget is spent in")
+    assert has_element?(view, "#answer-forecast", "of the $10.00 budget")
   end
 
   defp attr(k, v), do: %{"key" => k, "value" => %{"stringValue" => v}}
@@ -149,33 +186,33 @@ defmodule GearedWeb.DashboardLiveTest do
     })
 
     assert rows(conn, "") == [
-             ["Person", "Spend (USD)", "Share of spend (%)"],
+             ["Person", "Token cost (USD)", "Share of token cost (%)"],
              ["ana@acme.dev", "$3.00", "66.7%"],
              ["bo@acme.dev", "$0.50", "11.1%"],
              ["Unassigned", "$1.00", "22.2%"]
            ]
 
     assert rows(conn, "&split=model") == [
-             ["Model", "Agent", "Tokens", "Spend (USD)"],
+             ["Model", "Agent", "Tokens", "Token cost (USD)"],
              ["claude-sonnet-5-5", "Claude Code", "3.0k", "$4.50"]
            ]
 
     assert rows(conn, "&split=repo") == [
-             ["Repository", "Sessions", "Spend (USD)", "Share of spend (%)"],
+             ["Repository", "Sessions", "Token cost (USD)", "Share of token cost (%)"],
              ["acme/api", "1", "$3.00", "66.7%"],
              ["Unassigned", "–", "$1.50", "33.3%"],
              ["All sessions", "", "$4.50", ""]
            ]
 
     assert rows(conn, "&split=agent") == [
-             ["Agent", "Sessions", "Spend (USD)", "Share of spend (%)"],
+             ["Agent", "Sessions", "Token cost (USD)", "Share of token cost (%)"],
              ["Claude Code", "3", "$4.50", "100.0%"],
              ["All sessions", "", "$4.50", ""]
            ]
 
     # c1 splits its $3.00 across the two keys of its pull request.
     assert rows(conn, "&split=issue") == [
-             ["Issue", "Pull requests", "Merged", "Spend (USD)", "Share of spend (%)"],
+             ["Issue", "Pull requests", "Merged", "Token cost (USD)", "Share of token cost (%)"],
              ["ENG-7", "1", "1", "$1.50", "33.3%"],
              ["ENG-8", "1", "1", "$1.50", "33.3%"],
              ["Unassigned", "–", "–", "$1.50", "33.3%"],
@@ -200,14 +237,14 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(spend, ~s(a[href="/sessions?agent=claude_code&range=7d"]))
 
     assert rows(conn, "&split=team") == [
-             ["Team", "Spend (USD)", "Share of spend (%)"],
+             ["Team", "Token cost (USD)", "Share of token cost (%)"],
              ["platform", "$3.00", "66.7%"],
              ["Unassigned", "$1.50", "33.3%"]
            ]
 
     # Claude Code sends the plan of c1. The other sessions sent none.
     assert rows(conn, "&split=plan") == [
-             ["Plan", "Spend (USD)", "Share of spend (%)"],
+             ["Plan", "Token cost (USD)", "Share of token cost (%)"],
              ["Max subscription", "$3.00", "66.7%"],
              ["No plan sent", "$1.50", "33.3%"]
            ]
@@ -216,18 +253,18 @@ defmodule GearedWeb.DashboardLiveTest do
     csv = conn |> get("/export/spend?range=7d&split=issue") |> response(200)
 
     assert csv =~
-             "Issue,Pull requests,Merged,Spend (USD),Estimated (USD),Share of spend (%)\r\nENG-7,1,1,1.50,0.00,33.3333\r\nENG-8,1,1,1.50,0.00,33.3333\r\n"
+             "Issue,Pull requests,Merged,Token cost (USD),Estimated (USD),Share of token cost (%)\r\nENG-7,1,1,1.50,0.00,33.3333\r\nENG-8,1,1,1.50,0.00,33.3333\r\n"
 
     csv = conn |> get("/export/spend?range=7d&split=repo&sort=spend&dir=asc") |> response(200)
     assert csv =~ "acme/api,1,3.00,0.00,66.6667"
     assert csv =~ ~r/Unassigned,,1.50,0.00,33.3333\r\nAll sessions,,4.50,0.00,\r\n$/
   end
 
-  test "the Spend table and its CSV mark the estimated cost", %{conn: conn} do
+  test "the Token cost table and its CSV mark the estimated cost", %{conn: conn} do
     claude_request("c1", nil, 3.0, "ana@acme.dev")
 
     # Codex sends tokens and no cost: 1M input tokens of gpt-5.6-terra at
-    # $2 per million is an estimate of $2.00.
+    # the long context rate of $4 per million.
     Geared.Activity.insert(Geared.Activity.Event, [
       %{
         source: "otel",
@@ -242,17 +279,17 @@ defmodule GearedWeb.DashboardLiveTest do
       }
     ])
 
-    assert rows(conn, "") == [
-             ["Person", "Spend (USD)", "Estimated (USD)", "Share of spend (%)"],
-             ["ana@acme.dev", "$3.00", "–", "60.0%"],
-             ["bo@acme.dev", "$2.00", "$2.00", "40.0%"]
+    assert rows(conn, "&sort=spend&dir=desc") == [
+             ["Person", "Token cost (USD)", "Estimated (USD)", "Share of token cost (%)"],
+             ["bo@acme.dev", "$4.00", "$4.00", "57.1%"],
+             ["ana@acme.dev", "$3.00", "–", "42.9%"]
            ]
 
-    assert ["gpt-5.6-terra", "Codex", "1.0M", "$2.00", "$2.00"] in rows(conn, "&split=model")
+    assert ["gpt-5.6-terra", "Codex", "1.0M", "$4.00", "$4.00"] in rows(conn, "&split=model")
 
     csv = conn |> get("/export/spend?range=7d&split=model") |> response(200)
-    assert csv =~ "Model,Agent,Tokens,Spend (USD),Estimated (USD)\r\n"
-    assert csv =~ "gpt-5.6-terra,Codex,1000000,2.00,2.00\r\n"
+    assert csv =~ "Model,Agent,Tokens,Token cost (USD),Estimated (USD)\r\n"
+    assert csv =~ "gpt-5.6-terra,Codex,1000000,4.00,4.00\r\n"
     assert csv =~ "claude-sonnet-5-5,Claude Code,1000,3.00,0.00\r\n"
 
     {:ok, view, _html} = live(conn, ~p"/spend?range=7d")
@@ -260,7 +297,7 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(
              view,
              "#spend-priced-estimated",
-             "$2.00 (40%) estimated from token counts"
+             "$4.00 (57%) estimated from token counts"
            )
   end
 
@@ -292,7 +329,7 @@ defmodule GearedWeb.DashboardLiveTest do
     end
   end
 
-  test "the spend by person ends with Unassigned and exports, and a member sees no other person",
+  test "the token cost by person ends with Unassigned and exports, and a member sees no other person",
        %{conn: conn} do
     claude_request("p1", nil, 3.0, "ana@acme.dev")
     claude_request("p2", nil, 1.0)
@@ -335,10 +372,11 @@ defmodule GearedWeb.DashboardLiveTest do
     assert member_conn |> get("/export/spend?range=7d&split=model") |> response(200)
   end
 
-  test "a reported zero cost remains a price", %{conn: conn} do
-    claude_request("free-request", nil, 0.0)
+  test "a zero cost with tokens uses the model list price", %{conn: conn} do
+    claude_request("zero-cost", nil, 0.0)
     {:ok, view, _} = live(conn, ~p"/spend?range=7d")
-    assert has_element?(view, "#spend-headline", "$0.00")
+    assert has_element?(view, "#spend-headline", "<$0.01")
+    assert has_element?(view, "#spend-priced-estimated", "100%")
   end
 
   test "the cost tables end with Unassigned, and unpriced usage is never $0", %{conn: conn} do
@@ -369,8 +407,8 @@ defmodule GearedWeb.DashboardLiveTest do
     {:ok, view, _html} = live(conn, ~p"/spend?range=7d&split=team")
     render_async(view, 5_000)
 
-    # $3.00 for platform and $1.00 Unassigned add up to the spend of $4.00.
-    # The Codex tokens have no price, so the spend is at least that.
+    # $3.00 for platform and $1.00 Unassigned add up to the token cost of $4.00.
+    # The Codex tokens have no price, so the token cost is at least that.
     assert has_element?(view, "#spend-headline", "At least $4.00")
     assert has_element?(view, "#spend-platform", "$3.00")
     assert has_element?(view, "#spend-unassigned", "$1.00")
@@ -390,7 +428,10 @@ defmodule GearedWeb.DashboardLiveTest do
     assert has_element?(home, "#total-spend-value", "≥ $4.00")
     assert has_element?(home, ~s(#total-spend-at-least a[href^="/spend?"][href*="range=7d"]))
     assert has_element?(home, "#home-markdown", "≥ $4.00")
-    assert "platform" |> Geared.Notify.digest() |> Geared.Notify.Digest.text() =~ "Spend: ≥ $3.00"
+
+    assert "platform" |> Geared.Notify.digest() |> Geared.Notify.Digest.text() =~
+             "Token cost: ≥ $3.00"
+
     assert has_element?(view, "#spend-priced-codex", "Codex: 1 session without a cost")
     assert has_element?(view, "#spend-priced-cursor", "Cursor: 1 session without a cost")
     refute has_element?(view, "#spend-priced-claude_code")
@@ -457,7 +498,7 @@ defmodule GearedWeb.DashboardLiveTest do
     assert_patch(view, "/spend?range=7d&split=agent")
     render_async(view, 5_000)
     assert has_element?(view, "#spend-claude_code", "$4.00")
-    # All the spend has an agent, so no Unassigned row and no rest.
+    # All the token cost has an agent, so no Unassigned row and no rest.
     refute has_element?(view, "#spend-unassigned")
     assert has_element?(view, "#spend-coverage", "100%")
     refute has_element?(view, "#spend-coverage", "Unassigned")

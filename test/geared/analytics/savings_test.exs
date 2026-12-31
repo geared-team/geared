@@ -129,6 +129,23 @@ defmodule Geared.Analytics.SavingsTest do
     assert_in_delta usd, 0.001, 1.0e-9
   end
 
+  test "savings use the speed and cache duration of the request", %{t0: t0, filters: f} do
+    request("fast", t0,
+      model: "claude-opus-5",
+      speed: "fast",
+      cache_creation_tokens: 100_000,
+      cache_creation_1h_tokens: 100_000,
+      cache_read_tokens: 50_000
+    )
+
+    assert [%{usd: saving}] =
+             f
+             |> Savings.sessions()
+             |> Savings.model_choice(%{"claude-opus-5" => "claude-opus-5-5"})
+
+    assert_in_delta saving, 0.43, 1.0e-9
+  end
+
   describe "model choice" do
     test "prices small sessions on an expensive model at the cheaper model", %{t0: t0, filters: f} do
       small = [
@@ -139,7 +156,7 @@ defmodule Geared.Analytics.SavingsTest do
       ]
 
       # Small: 10 minutes, 4,000 output tokens, no tool calls.
-      request("small", t0, small)
+      request("small", t0, Keyword.put(small, :cost_usd, 0.0))
       request("small", DateTime.add(t0, 600), small)
 
       # At every limit: 20 minutes, 20,000 output tokens, 15 tool calls.

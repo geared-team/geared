@@ -330,7 +330,7 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert view |> element("#toolset-table-linear") |> render() =~ "&lt;$0.01"
   end
 
-  test "the subagents kind shows the spend of each subagent type and opens its sessions", %{
+  test "the subagents kind shows the token cost of each subagent type and opens its sessions", %{
     conn: conn
   } do
     at = DateTime.add(DateTime.utc_now(), -3600)
@@ -357,7 +357,7 @@ defmodule GearedWeb.ToolsetLiveTest do
     assert has_element?(
              view,
              "#answer-text",
-             "Explore had the most spend: $1.00 in 1 session, 50% of the spend of these sessions."
+             "Explore had the highest token cost: $1.00 in 1 session, 50% of the token cost of these sessions."
            )
 
     assert has_element?(view, "#toolset-table-Explore")

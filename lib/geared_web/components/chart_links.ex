@@ -9,17 +9,17 @@ defmodule GearedWeb.ChartLinks do
     adoption: {"/adoption", "Adoption"},
     attention: {"/attention", "Attention"},
     person: {"/people", "Person"},
-    spend: {"/spend", "Spend"},
+    spend: {"/spend", "Token cost"},
     toolset: {"/toolset", "Toolset"},
     context: {"/context", "Context"}
   }
 
   @groups [
     {:home, "Weekly ratios", [{"P1", "ratios", "Trends"}]},
-    {:home, "Daily spend and merges", [{"C7", "calendar", "Calendar"}]},
-    {:delivery, "Cost of individual pull requests", [{"C4", "costs", "Distribution"}]},
-    {:delivery, "Spend per merge over time", [{"P4", "trend", "Daily rate"}]},
-    {:adoption, "Spend and merges",
+    {:home, "Daily token cost and merges", [{"C7", "calendar", "Calendar"}]},
+    {:delivery, "Token cost of individual pull requests", [{"C4", "costs", "Distribution"}]},
+    {:delivery, "Token cost per merge over time", [{"P4", "trend", "Daily rate"}]},
+    {:adoption, "Token cost and merges",
      [
        {"N1", "cost", "Map"},
        {"N9", "cost-spread", "Team spread"},
@@ -38,10 +38,10 @@ defmodule GearedWeb.ChartLinks do
     {:attention, "Human and agent hours",
      [{"7", "hours", "By person"}, {"3", "multiplier", "Ratio map"}]},
     {:person, "Session time", [{"A2", "time", "Time breakdown"}]},
-    {:person, "Sessions and pull requests", [{"C6c", "work", "Session spend"}]},
-    {:spend, "Share of spend",
+    {:person, "Sessions and pull requests", [{"C6c", "work", "Session token cost"}]},
+    {:spend, "Share of token cost",
      [{"N5", "share", "Treemap"}, {"P3", "concentration", "Cumulative share"}]},
-    {:spend, "Spend by outcome", [{"C6", "flow", "Teams"}, {"C6b", "people", "People"}]},
+    {:spend, "Token cost by outcome", [{"C6", "flow", "Teams"}, {"C6b", "people", "People"}]},
     {:spend, "Month end forecast", [{"P10", "forecast", "Outlook"}]},
     {:context, "Context by source",
      [{"T3", "tools", "Calls and size"}, {"T7", "sources", "Token share"}]},

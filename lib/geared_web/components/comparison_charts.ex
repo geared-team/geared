@@ -98,9 +98,9 @@ defmodule GearedWeb.ComparisonCharts do
       cond do
         id in ["N1", "N9", "P8"] ->
           [
-            "Spend: #{usd(r.spend)}",
+            "Token cost: #{usd(r.spend)}",
             "Merged pull requests: #{r.deliveries}",
-            "Spend per merge: #{money(cost(r))}"
+            "Token cost per merge: #{money(cost(r))}"
           ]
 
         id in ["3", "7"] ->
@@ -138,20 +138,68 @@ defmodule GearedWeb.ComparisonCharts do
   end
 
   defp legend(assigns) do
+    entries =
+      assigns.colors
+      |> Enum.group_by(fn {_, color} -> color end, fn {team, _} -> team_label(team) end)
+      |> Enum.map(fn
+        {color, [team]} -> {color, team}
+        {color, teams} -> {color, "#{length(teams)} other teams"}
+      end)
+      |> Enum.sort()
+
+    assigns = assign(assigns, entries: entries)
+
     ~H"""
     <div :if={@teams} class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-      <span :for={{team, c} <- @colors} class="flex items-center gap-1.5">
-        <span class="size-2 rounded-full" style={"background:#{c}"}></span>{team_label(team)}
+      <span :for={{c, label} <- @entries} class="flex items-center gap-1.5">
+        <span class="size-2 rounded-full" style={"background:#{c}"}></span>{label}
       </span>
     </div>
     """
+  end
+
+  defp rate_guides(mx, my, sx, sy) do
+    scale = :math.pow(10, :math.floor(:math.log10(my / mx)))
+
+    guides =
+      for factor <- [0.2, 0.5, 1, 2, 5, 10, 20],
+          rate = factor * scale,
+          height = mx * rate / my,
+          height > 0.1,
+          height <= 4 do
+        label = :erlang.float_to_binary(rate, [:compact, decimals: 8])
+        {sx.(min(mx, my / rate)), sy.(min(my, mx * rate)), label}
+      end
+
+    Enum.take(guides, 4)
+  end
+
+  defp person_labels(rows, sx, sy) do
+    points = Enum.map(rows, &{sx.(&1.human_hours), sy.(&1.interactive), &1.person})
+
+    points
+    |> Enum.group_by(fn {_, y, _} -> floor(y / 22) end)
+    |> Enum.map(fn {_, group} -> Enum.max(group) end)
+    |> Enum.sort(:desc)
+    |> Enum.reduce([], fn {x, y, person}, labels ->
+      name = person |> String.split("@", parts: 2) |> hd()
+      edge = x + 16 + 9 * String.length(name)
+
+      if length(labels) < 4 and edge <= 740 and y <= 330 and
+           not Enum.any?(labels, fn {_, ly, _} -> abs(y - ly) < 21 end) and
+           not Enum.any?(points, fn {px, py, _} -> px > x and px <= edge and abs(y - py) < 14 end) do
+        [{x + 10, y, name} | labels]
+      else
+        labels
+      end
+    end)
   end
 
   defp scatter(assigns) do
     {x, y, xlabel, ylabel, rate, unit} =
       case assigns.id do
         "N1" ->
-          {:spend, :deliveries, "Spend (USD)", "Merges", &cost/1, "per merge"}
+          {:spend, :deliveries, "Token cost (USD)", "Merges", &cost/1, "per merge"}
 
         "1b" ->
           {:human_hours, :interactive, "Human hours", "Interactive merges", &output/1,
@@ -179,8 +227,11 @@ defmodule GearedWeb.ComparisonCharts do
     mid = median(rows, rate)
     fmt = if cost?, do: &money/1, else: &num/1
 
+    output? = assigns.id == "1b"
+    rates = if output?, do: [{overall, "9 4"}], else: [{overall, "6 3"}, {mid, "2 3"}]
+
     rays =
-      for {v, dash} <- [{overall, "6 3"}, {mid, "2 3"}], is_number(v), v > 0 do
+      for {v, dash} <- rates, is_number(v), v > 0 do
         slope = if cost?, do: 1 / v, else: v
         {sx.(min(mx, my / slope)), sy.(min(my, mx * slope)), dash}
       end
@@ -202,6 +253,8 @@ defmodule GearedWeb.ComparisonCharts do
         mid: fmt.(mid),
         unit: unit,
         rays: rays,
+        guides: if(output?, do: rate_guides(mx, my, sx, sy), else: []),
+        labels: if(output?, do: person_labels(rows, sx, sy), else: []),
         prior: prior,
         selected: selected
       )
@@ -212,8 +265,13 @@ defmodule GearedWeb.ComparisonCharts do
       <strong>{@mid}</strong> {@unit}.
     </p>
     <p class="text-xs text-muted-foreground">
-      Long dashes show the overall rate. Dots show the median rate. Each circle opens a person.
-      <span :if={@id == "3"}>Agent sessions can overlap.</span>
+      Long dashes show the overall rate.
+      <%= if @id == "1b" do %>
+        The dotted lines show merges per human hour in interactive sessions.
+      <% else %>
+        Dots show the median rate.
+      <% end %>
+      Each circle opens a person. <span :if={@id == "3"}>Agent sessions can overlap.</span>
     </p>
     <details :if={@id == "N1"} id="previous-period" class="text-xs">
       <summary class="cursor-pointer font-medium text-accent-ink">
@@ -235,7 +293,7 @@ defmodule GearedWeb.ComparisonCharts do
     <.legend teams={@teams} colors={@colors} />
     <div class="overflow-x-auto">
       <svg
-        viewBox="0 0 780 388"
+        viewBox={if @id == "1b", do: "0 0 840 388", else: "0 0 780 388"}
         class="w-full min-w-[620px] text-xs"
         aria-label={"#{@ylabel} by #{@xlabel}"}
       >
@@ -253,6 +311,12 @@ defmodule GearedWeb.ComparisonCharts do
             {tick(v)}
           </text>
         </g>
+        <g :for={{x, y, label} <- @guides} class="rate-guide">
+          <line x1="64" y1="340" x2={x} y2={y} stroke-dasharray="2 4" class="stroke-muted-foreground" />
+          <text x={x + 6} y={if y <= 50, do: 39, else: y + 4} class="fill-muted-foreground">
+            {label} / h
+          </text>
+        </g>
         <line
           :for={{x, y, dash} <- @rays}
           x1="64"
@@ -260,7 +324,7 @@ defmodule GearedWeb.ComparisonCharts do
           x2={x}
           y2={y}
           stroke-dasharray={dash}
-          class="stroke-muted-foreground"
+          class={if @id == "1b", do: "stroke-foreground", else: "stroke-muted-foreground"}
         />
         <g :if={@prior}>
           <defs>
@@ -291,7 +355,7 @@ defmodule GearedWeb.ComparisonCharts do
           aria-label={detail(r, @id)}
           class="group"
         >
-          <title>{tooltip(r, @id)}</title>
+          <title>{tooltip(r, @id)}{if @teams, do: "\nTeam: #{team_label(r.team)}"}</title>
           <circle
             cx={@sx.(Map.fetch!(r, @x))}
             cy={@sy.(Map.fetch!(r, @y))}
@@ -303,6 +367,17 @@ defmodule GearedWeb.ComparisonCharts do
             ]}
           />
         </a>
+        <text
+          :for={{x, y, name} <- @labels}
+          x={x}
+          y={y + 4}
+          class="pointer-events-none fill-foreground stroke-card font-medium"
+          stroke-width="4"
+          paint-order="stroke"
+          aria-hidden="true"
+        >
+          {name}
+        </text>
       </svg>
     </div>
     <p :if={@prior} class="text-xs">
@@ -324,7 +399,7 @@ defmodule GearedWeb.ComparisonCharts do
     ~H"""
     <div :if={@rows != []} class="space-y-1 text-xs">
       <p class="font-medium">
-        {if @id in ["N1", "N9"], do: "Spend without merges", else: "No recorded human hours"}
+        {if @id in ["N1", "N9"], do: "Token cost without merges", else: "No recorded human hours"}
       </p>
       <.link
         :for={r <- @rows}
@@ -393,11 +468,11 @@ defmodule GearedWeb.ComparisonCharts do
     ~H"""
     <p>
       {if @cost,
-        do: "Spend per merge. The line shows all group spend divided by all group merges.",
+        do: "Token cost per merge. The line shows all group token cost divided by all group merges.",
         else: "Interactive merges per human hour. The line shows the group median."} Each dot opens a person.
     </p>
     <GearedWeb.Charts.axes
-      x={if @cost, do: "USD per merge", else: "Interactive merges per human hour"}
+      x={if @cost, do: "Token cost per merge (USD)", else: "Interactive merges per human hour"}
       y={if @teams, do: "Team", else: "People"}
     />
     <div :if={@groups != []} class="overflow-x-auto">
@@ -564,10 +639,10 @@ defmodule GearedWeb.ComparisonCharts do
 
     ~H"""
     <GearedWeb.Charts.axes
-      x={if @cost, do: "Spend (USD) to the left, merges to the right", else: "Hours"}
+      x={if @cost, do: "Token cost (USD) to the left, merges to the right", else: "Hours"}
       y="Person"
     />
-    <p :if={@cost}>Spend and merges use separate scales. People with no merges appear last.</p>
+    <p :if={@cost}>Token cost and merges use separate scales. People with no merges appear last.</p>
     <p :if={!@cost}>
       The solid dot shows human hours. The open dot shows agent hours. Agent sessions can overlap.
     </p>
@@ -577,7 +652,7 @@ defmodule GearedWeb.ComparisonCharts do
           :if={@cost}
           class="grid grid-cols-[1fr_9rem_1fr_7rem] gap-3 pb-2 text-muted-foreground"
         >
-          <span>Spend to {usd(@spend)}</span><span class="text-center">Person</span><span class="text-right">Merges to {@merges}</span><span class="text-right">Per merge</span>
+          <span>Token cost to {usd(@spend)}</span><span class="text-center">Person</span><span class="text-right">Merges to {@merges}</span><span class="text-right">Per merge</span>
         </div>
         <div :if={!@cost} class="grid grid-cols-[9rem_1fr_6rem] gap-4 pb-2 text-muted-foreground">
           <span>Person</span><span class="flex justify-between"><span>0 h</span>{num(@hours)} h</span><span class="text-right">Agent / human</span>
@@ -662,7 +737,7 @@ defmodule GearedWeb.ComparisonCharts do
     metrics = [
       {:human_hours, "Human hours", &num/1},
       {:agent_hours, "Agent hours", &num/1},
-      {:spend, "Spend", &usd/1},
+      {:spend, "Token cost", &usd/1},
       {:deliveries, "Merges", &int/1}
     ]
 

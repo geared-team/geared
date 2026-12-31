@@ -147,6 +147,26 @@ defmodule Geared.Ingest.NormalizeTest do
              changed
   end
 
+  test "Claude keeps the aggregate when the cache split is missing or inconsistent" do
+    for {short, long} <- [{0, 0}, {40, 100}] do
+      request =
+        Normalize.event(%{
+          name: "claude_code.api_request",
+          attributes: %{
+            "cost_usd" => 0,
+            "cost_usd_micros" => "2345",
+            "cache_creation_tokens" => "100",
+            "cache_creation_5m_tokens" => short,
+            "cache_creation_1h_tokens" => long
+          }
+        })
+
+      assert request.data["cache_creation_tokens"] == 100
+      refute request.data["cache_creation_1h_tokens"]
+      assert request.data["cost_usd"] == 0.002345
+    end
+  end
+
   test "gives a request a dedup key only when it has a request ID" do
     request = fn id ->
       Normalize.event(%{name: "claude_code.api_request", attributes: %{"request_id" => id}})

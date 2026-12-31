@@ -96,9 +96,9 @@ defmodule GearedWeb.ChangesLiveTest do
     assert has_element?(view, "#status-leverage")
 
     # The dollar rows read the registry: $6 of one person in each week.
-    assert has_element?(view, "#metric-spend", "Spend: what all model requests cost")
+    assert has_element?(view, "#metric-spend", "Token cost: estimated cost of all model requests")
     assert has_element?(view, "#metric-spend", "$6.00")
-    assert has_element?(view, "#metric-spend_per_person", "Spend per active person")
+    assert has_element?(view, "#metric-spend_per_person", "Token cost per active person")
     assert has_element?(view, "#metric-spend_per_person", "$6.00")
   end
 

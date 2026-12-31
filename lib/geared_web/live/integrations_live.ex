@@ -32,7 +32,18 @@ defmodule GearedWeb.IntegrationsLive do
     assign(socket,
       community: @community,
       organization?: not is_nil(Geared.Tenant.id()),
+      workspace: to_string(Geared.Tenant.id() || :default),
       github_app: github_app(),
+      providers:
+        for(
+          {service, title} <- Integrations.providers(),
+          do: %{
+            service: service,
+            title: title,
+            state: Integrations.status(service),
+            form: to_form(%{}, as: "#{service}_secret")
+          }
+        ),
       github: Integrations.status(:github),
       smtp: Integrations.status(:smtp),
       github_form: to_form(%{}, as: :github_secret),
@@ -42,10 +53,11 @@ defmodule GearedWeb.IntegrationsLive do
   end
 
   @impl true
-  def handle_event("clear", %{"service" => name}, socket) when name in ["github", "smtp"] do
-    service = if name == "github", do: :github, else: :smtp
-
-    finish(socket, Integrations.clear(socket.assigns.current_scope.user, service))
+  def handle_event("clear", %{"service" => name}, socket) do
+    case Enum.find(Integrations.services(), &(Atom.to_string(&1) == name)) do
+      nil -> {:noreply, socket}
+      service -> finish(socket, Integrations.clear(socket.assigns.current_scope.user, service))
+    end
   end
 
   def handle_event("test_email", _, socket) do
@@ -204,6 +216,7 @@ defmodule GearedWeb.IntegrationsLive do
             action={~p"/settings/integrations"}
             method="post"
           >
+            <input type="hidden" name="workspace" value={@workspace} />
             <.input
               field={@github_form[:token]}
               label="GitHub token"
@@ -227,6 +240,7 @@ defmodule GearedWeb.IntegrationsLive do
             }
             method="post"
           >
+            <input type="hidden" name="workspace" value={@workspace} />
             <div class="grid grid-cols-[1fr_6rem] gap-3">
               <.input
                 field={@smtp_form[:host]}
@@ -278,6 +292,74 @@ defmodule GearedWeb.IntegrationsLive do
           </.link>
         </div>
       </div>
+      <section :if={!@setup} id="provider-costs" class="max-w-5xl space-y-3">
+        <h2 class="font-semibold">Enterprise spend</h2>
+        <p class="max-w-2xl text-sm text-muted-foreground">
+          Both connections are optional. Use a separate key for each provider.
+          Geared reads usage when an admin opens the report. It stores the keys encrypted and discards the reports after use.
+        </p>
+        <.link
+          navigate={~p"/spend/providers"}
+          class="inline-block text-sm font-semibold text-accent-ink hover:underline"
+        >
+          View enterprise spend
+        </.link>
+        <div class="grid items-start gap-6 lg:grid-cols-2">
+          <.integration
+            :for={provider <- @providers}
+            service={to_string(provider.service)}
+            title={provider.title}
+            state={provider.state}
+          >
+            <:help>
+              <div class="mb-3 space-y-2 text-sm text-muted-foreground">
+                <%= if provider.service == :chatgpt do %>
+                  <p>
+                    Create a ChatGPT Admin key for your workspace. Grant only <code class="break-all">enterprise.analytics.usage.read</code>.
+                  </p>
+                  <p>
+                    Enable Daily Usage Analytics. The report includes ChatGPT and Codex. Your plan determines whether it shows USD or credits.
+                  </p>
+                <% else %>
+                  <p>Create a Claude Enterprise key with only <code>read:analytics</code>.</p>
+                  <p>
+                    Geared reads Claude Code usage costs in USD after discounts and before credits.
+                  </p>
+                <% end %>
+              </div>
+            </:help>
+            <.form
+              for={provider.form}
+              id={"#{provider.service}-form"}
+              action={~p"/settings/integrations"}
+              method="post"
+            >
+              <input type="hidden" name="workspace" value={@workspace} />
+              <.input
+                :if={provider.service == :chatgpt}
+                field={provider.form[:workspace_id]}
+                label="ChatGPT workspace ID"
+                maxlength="160"
+                required
+              />
+              <.input
+                field={provider.form[:token]}
+                type="password"
+                label={"#{provider.title} admin key"}
+                autocomplete="new-password"
+                maxlength="1024"
+                required
+              />
+              <.button
+                id={"save-#{provider.service}"}
+                type="submit"
+                variant="primary"
+                phx-disable-with="Saving…"
+              >Save key</.button>
+            </.form>
+          </.integration>
+        </div>
+      </section>
     </Layouts.app>
     """
   end
@@ -314,7 +396,7 @@ defmodule GearedWeb.IntegrationsLive do
   attr :service, :string, required: true
   attr :title, :string, required: true
   attr :state, :atom, required: true
-  attr :env, :string, required: true
+  attr :env, :string, default: nil
 
   defp integration(assigns) do
     ~H"""
@@ -343,9 +425,11 @@ defmodule GearedWeb.IntegrationsLive do
         phx-click="clear"
         phx-value-service={@service}
         data-confirm={
-          if @service == "smtp",
-            do: "Remove SMTP settings? Geared will stop sending login links.",
-            else: "Remove the GitHub token and stop automatic sync?"
+          case @service do
+            "smtp" -> "Remove SMTP settings? Geared will stop sending login links."
+            "github" -> "Remove the GitHub token and stop automatic sync?"
+            _ -> "Remove the #{@title} key and disconnect the cost report?"
+          end
         }
       >
         Remove settings

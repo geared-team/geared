@@ -97,7 +97,7 @@ defmodule GearedWeb.FlowCharts do
     <p class="text-sm">
       Teams are off.
       <.link href={ChartLinks.path("C6b", @query)} class="underline hover:text-accent-ink">
-        See spending by person.
+        See token cost by person.
       </.link>
     </p>
     """
@@ -106,7 +106,7 @@ defmodule GearedWeb.FlowCharts do
   def chart(%{data: :choose_team} = assigns) do
     ~H"""
     <.link href={ChartLinks.path("C6", @query)} class="text-sm underline hover:text-accent-ink">
-      Select one team in the spending chart.
+      Select one team in the token cost chart.
     </.link>
     """
   end
@@ -217,12 +217,12 @@ defmodule GearedWeb.FlowCharts do
     other = ChartLinks.path(assigns.id, Map.put(query, :outcome, "other")) <> "#other-sessions"
 
     chart =
-      Sankey.build(paths, ["Spend", name, "Outcome"], fn
+      Sankey.build(paths, ["Token cost", name, "Outcome"], fn
         0, _ ->
-          %{label: "Period spend"}
+          %{label: "Period token cost"}
 
         1, :rest ->
-          %{label: "Remaining spend", href: "#flow-pages"}
+          %{label: "Remaining token cost", href: "#flow-pages"}
 
         1, i ->
           nodes[i]
@@ -250,7 +250,7 @@ defmodule GearedWeb.FlowCharts do
 
     ~H"""
     <div class="space-y-4 text-sm">
-      <p :if={@chart.total == 0}>No recorded spend for this selection.</p>
+      <p :if={@chart.total == 0}>No recorded token cost for this selection.</p>
       <%= if @chart.total > 0 do %>
         <p class="flex flex-wrap gap-x-5 gap-y-1 tabular-nums">
           <span><strong>{usd(@data.merged)}</strong>
@@ -262,7 +262,7 @@ defmodule GearedWeb.FlowCharts do
         <.diagram
           chart={@chart}
           format={&usd/1}
-          label={"Spend by #{String.downcase(@name)} and merge status"}
+          label={"Token cost by #{String.downcase(@name)} and merge status"}
         />
         <p class="text-xs leading-relaxed text-muted-foreground">
           Band width shows dollars. Each session splits its cost equally across its pull requests. A later merge can change the share.
@@ -329,7 +329,7 @@ defmodule GearedWeb.FlowCharts do
           </div>
         </div>
         <section :if={@data.other} id="other-sessions" class="space-y-2 border-t border-border pt-4">
-          <h3 class="font-semibold">Sessions with the most spend outside merged work</h3>
+          <h3 class="font-semibold">Sessions with the highest token cost outside merged work</h3>
           <.session_rows rows={@data.other} query={@query} />
         </section>
       <% end %>

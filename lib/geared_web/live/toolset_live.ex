@@ -18,10 +18,10 @@ defmodule GearedWeb.ToolsetLive do
   3. A kind switch (`kind`: `tool`, `mcp`, `skill`, `plugin` or
      `subagent`) and the
      charts of the kind: the most failures and the highest cost, for
-     subagents the most spend (`Geared.Analytics.Subagents`), or for skills the
+     subagents the highest token cost (`Geared.Analytics.Subagents`), or for skills the
      people who installed and ran each skill and the highest cost. For
      tools, the most failures card starts with the tool errors: the failed
-     calls of all tools and the API errors, as the spend page showed them.
+     calls of all tools and the API errors, as the Token cost page showed them.
      For skills, a third card has the Skill tool loads and the size of
      each skill text in the context, as the context page showed them.
      Plugins have no charts.
@@ -104,8 +104,8 @@ defmodule GearedWeb.ToolsetLive do
       %{key: "people", label: "People", numeric: true, csv: & &1.people},
       %{key: "runs", label: "Runs", numeric: true, csv: & &1.runs},
       %{key: "requests", label: "Requests", numeric: true, csv: & &1.requests},
-      %{key: "cost", label: "Spend, USD", numeric: true, csv: & &1.cost},
-      %{key: "share", label: "Share of session spend", numeric: true, csv: & &1.share},
+      %{key: "cost", label: "Token cost, USD", numeric: true, csv: & &1.cost},
+      %{key: "share", label: "Share of session token cost", numeric: true, csv: & &1.share},
       %{key: "per_run", label: "Cost per run, USD", numeric: true, csv: & &1.per_run},
       %{key: "tokens", label: "Tokens", numeric: true, csv: & &1.tokens},
       %{key: "cache_read", label: "Cache read share", numeric: true, csv: & &1.cache_read}
@@ -340,13 +340,13 @@ defmodule GearedWeb.ToolsetLive do
 
   @doc """
   The answer of the subagents tab, from the rows of
-  `Geared.Analytics.Subagents.rows/1`: the type with the most spend, its
-  share of the spend of its sessions, and its sessions.
+  `Geared.Analytics.Subagents.rows/1`: the type with the highest token cost, its
+  share of the token cost of its sessions, and its sessions.
   """
   def subagent_answer(rows) do
     case Enum.max_by(rows, &(&1.cost || 0.0), fn -> nil end) do
       %{cost: cost} = top when is_number(cost) and cost > 0 ->
-        "#{subagent_name(top)} had the most spend: #{usd(cost)} in #{count(top.sessions, "session")}, #{percent(top.share)} of the spend of these sessions."
+        "#{subagent_name(top)} had the highest token cost: #{usd(cost)} in #{count(top.sessions, "session")}, #{percent(top.share)} of the token cost of these sessions."
 
       _ ->
         "No subagent request with a cost in this period."
@@ -630,7 +630,7 @@ defmodule GearedWeb.ToolsetLive do
         </.card>
         <.card
           id="highest-cost"
-          title={if @kind == "subagent", do: "Most spend", else: "Highest cost"}
+          title={if @kind == "subagent", do: "Highest token cost", else: "Highest cost"}
         >
           <.bars id="cost-bars" bars={@cost_bars} empty={cost_empty(@kind)} />
           <.how :if={@kind != "subagent"} id="highest-cost-how">
@@ -710,7 +710,7 @@ defmodule GearedWeb.ToolsetLive do
         <.plugin_notes :if={@kind == "plugin"} reporting={@reporting} />
         <.how :if={@kind == "subagent"} id="subagents-how">
           <p>
-            A row is one type of subagent, from the requests of the subagents. A custom agent has its own row when Claude Code sends its name. Requests that say only "custom" share the row "custom". Share of session spend: the spend of the subagent, divided by the whole spend of the sessions that used it. A run is one start of a subagent, from the SubagentStart hook. Cost per run uses only the sessions that sent this hook. Cache read share: the cache reads of all input tokens.
+            A row is one type of subagent, from the requests of the subagents. A custom agent has its own row when Claude Code sends its name. Requests that say only "custom" share the row "custom". Share of session token cost: the token cost of the subagent, divided by the whole token cost of the sessions that used it. A run is one start of a subagent, from the SubagentStart hook. Cost per run uses only the sessions that sent this hook. Cache read share: the cache reads of all input tokens.
           </p>
         </.how>
       </.card>

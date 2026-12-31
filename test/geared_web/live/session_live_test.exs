@@ -18,6 +18,31 @@ defmodule GearedWeb.SessionLiveTest do
     assert has_element?(view, "#anatomy-chart-table td", "Bash")
   end
 
+  test "shows each request speed only when the agent reported it", %{conn: conn} do
+    events =
+      for speed <- ["normal", "fast", "ultrafast", nil] do
+        %{
+          source: "otel",
+          source_key: "speed-#{speed}",
+          agent: "codex",
+          name: "codex.sse_event",
+          kind: "request",
+          session_id: "speeds",
+          time: DateTime.utc_now(),
+          data: %{"model" => "gpt-6.2-sol", "speed" => speed, "input_tokens" => 100},
+          attributes: %{}
+        }
+      end
+
+    Geared.Activity.insert(Geared.Activity.Event, events)
+    {:ok, view, _html} = live(conn, ~p"/sessions/speeds")
+
+    assert has_element?(view, "#timeline [data-speed=fast]", "Fast")
+    assert has_element?(view, "#timeline [data-speed=ultrafast]", "Ultrafast")
+    assert has_element?(view, "#timeline [data-speed=normal]", "Standard")
+    assert has_element?(view, "#timeline tr:not(:has([data-speed])) td", "gpt-6.2-sol")
+  end
+
   test "gives the part of the session in the range when the range cuts it", %{conn: conn} do
     request = fn id, days_ago, cost ->
       %{

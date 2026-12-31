@@ -4,12 +4,12 @@ defmodule GearedWeb.WeeklyCharts do
   alias Geared.Analytics.Overview
   alias GearedWeb.{ChartPeople, ChartLinks}
 
-  @rates [spend_per_delivery: "Spend per merge", ratio: "Interactive merges per human hour"]
+  @rates [spend_per_delivery: "Token cost per merge", ratio: "Interactive merges per human hour"]
   @columns [
              deliveries: "Merges",
              human_hours: "Human hours",
              agent_hours: "Agent hours",
-             spend: "Spend"
+             spend: "Token cost"
            ] ++ @rates
 
   def load(id, f, _) do
@@ -64,7 +64,11 @@ defmodule GearedWeb.WeeklyCharts do
               <strong class="text-2xl">{display(key, @data.totals[key])}</strong>
               <GearedWeb.Charts.axes
                 x="Week starting"
-                y={if key == :ratio, do: "Interactive merges per human hour", else: "USD per merge"}
+                y={
+                  if key == :ratio,
+                    do: "Interactive merges per human hour",
+                    else: "Token cost per merge (USD)"
+                }
               />
               <.bars series={@data.series} metric={key} />
             </div>

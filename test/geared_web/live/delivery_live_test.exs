@@ -292,9 +292,10 @@ defmodule GearedWeb.DeliveryLiveTest do
     assert pull_request_rows(merged) == 0
   end
 
-  test "shows agent next to human pull requests, and the spend by issue on the spend page", %{
-    conn: conn
-  } do
+  test "shows agent next to human pull requests, and the token cost by issue on the Token cost page",
+       %{
+         conn: conn
+       } do
     fixtures = "test/support/fixtures/github"
     read = &(Path.join(fixtures, &1) |> File.read!() |> JSON.decode!())
     pulls = read.("nx_pulls.json")
@@ -337,11 +338,11 @@ defmodule GearedWeb.DeliveryLiveTest do
     assert has_element?(view, "#baseline", "Human, 2")
     refute has_element?(view, "#issues")
 
-    # The spend by issue moved to the spend page, with the same rows.
+    # The spend by issue moved to the Token cost page, with the same rows.
     {:ok, spend, _html} = live(conn, ~p"/spend?range=all&split=issue")
     render_async(spend, 5_000)
 
-    # Every session has a pull request with an issue key, so no spend is
+    # Every session has a pull request with an issue key, so no token cost is
     # Unassigned.
     refute has_element?(spend, "#spend-unassigned")
   end

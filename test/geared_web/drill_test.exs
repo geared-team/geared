@@ -77,7 +77,7 @@ defmodule GearedWeb.DrillTest do
     })
   end
 
-  # Each session of `sessions/2` costs $1, so the spend counts them.
+  # Each session of `sessions/2` costs $1, so the token cost counts them.
   defp spend(view) do
     [usd] =
       Regex.run(~r/\$([\d.]+)/, view |> element("#spend-headline") |> render(),
@@ -299,7 +299,7 @@ defmodule GearedWeb.DrillTest do
 
   test "the waste page without a kind shows all parts of the waste", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/waste?range=7d")
-    assert has_element?(view, "h1", "Spend that never reached main")
+    assert has_element?(view, "h1", "Token cost that never reached main")
     assert has_element?(view, "#waste-sessions")
   end
 

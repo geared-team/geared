@@ -393,21 +393,21 @@ defmodule Geared.Notify do
   defp alert(team, budget, spend, threshold, month) do
     payload(
       team,
-      "Budget alert: #{who(team)} spent #{usd(spend)} of the #{usd(budget)} budget for #{month}, #{round(spend / budget * 100)}%. The #{threshold}% limit is passed."
+      "Budget alert: #{who(team)} used #{usd(spend)} of the #{usd(budget)} token budget for #{month}, #{round(spend / budget * 100)}%. The #{threshold}% limit is passed."
     )
   end
 
   defp forecast_alert(team, budget, burn, month) do
     payload(
       team,
-      "Forecast alert: #{who(team)} will spend about #{usd(burn.forecast.end)} in #{month} (80% range #{usd(burn.forecast.low)} to #{usd(burn.forecast.high)}). The budget is #{usd(budget)}. The spend so far is #{usd(burn.spent)}."
+      "Forecast alert: #{who(team)} has a projected token cost of #{usd(burn.forecast.end)} in #{month} (80% range #{usd(burn.forecast.low)} to #{usd(burn.forecast.high)}). The budget is #{usd(budget)}. The token cost so far is #{usd(burn.spent)}."
     )
   end
 
   defp spike_alert(team, spike) do
     payload(
       team,
-      "Spike alert: #{who(team)} spent #{usd(spike.cost)} today, #{Date.to_iso8601(spike.day)}. That is #{Float.round(spike.cost / spike.median, 1)} times the median day of the 14 days before (#{usd(spike.median)})."
+      "Spike alert: #{who(team)} used #{usd(spike.cost)} in tokens today, #{Date.to_iso8601(spike.day)}. That is #{Float.round(spike.cost / spike.median, 1)} times the median day of the 14 days before (#{usd(spike.median)})."
     )
   end
 
@@ -464,7 +464,7 @@ defmodule Geared.Notify do
   defp payload(
          team,
          text,
-         {path, dims, label} \\ {"/spend", [], "Open the spend page"},
+         {path, dims, label} \\ {"/spend", [], "View token cost"},
          range \\ "30d"
        ) do
     query =

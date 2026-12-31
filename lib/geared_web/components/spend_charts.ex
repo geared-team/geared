@@ -164,7 +164,7 @@ defmodule GearedWeb.SpendCharts do
         {Calendar.strftime(@burn.today, "%B %Y")}
       </p>
       <div class="flex flex-wrap gap-x-8 gap-y-3 tabular-nums">
-        <div>Recorded spend<strong class="block text-2xl">{usd(@burn.spent)}</strong></div>
+        <div>Recorded token cost<strong class="block text-2xl">{usd(@burn.spent)}</strong></div>
         <div :if={@burn.forecast}>
           Forecast for {Calendar.strftime(@burn.last_day, "%b %-d")}
           <strong class="block text-2xl">{usd(@burn.forecast.end)}</strong>
@@ -179,7 +179,7 @@ defmodule GearedWeb.SpendCharts do
         </div>
       </div>
       <p :if={@data.gap} class="rounded-md bg-warning/10 p-3">
-        Collection may be incomplete. Recorded spend can be too low. The forecast is unavailable.
+        Collection may be incomplete. Recorded token cost can be too low. The forecast is unavailable.
       </p>
       <p :if={!@data.gap && !@burn.forecast}>
         The forecast needs {Burn.min_weeks()} full weeks of history. This view has {@burn.history_days} days.
@@ -194,8 +194,8 @@ defmodule GearedWeb.SpendCharts do
         :if={@lead}
         navigate={ChartLinks.path("N5", @actual)}
         class="underline underline-offset-4"
-      >Inspect spending this month</.link>
-      <.link :if={!@lead} navigate={~p"/spend?#{@actual}"} class="underline underline-offset-4">View spending this month</.link>
+      >Inspect token cost this month</.link>
+      <.link :if={!@lead} navigate={~p"/spend?#{@actual}"} class="underline underline-offset-4">View token cost this month</.link>
     </section>
     """
   end
@@ -207,7 +207,7 @@ defmodule GearedWeb.SpendCharts do
     <section class="space-y-4 text-sm">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <strong class="text-2xl tabular-nums">{usd(@data.total)} total</strong>
-        <nav aria-label="Split spend by" class="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
+        <nav aria-label="Split token cost by" class="flex flex-wrap gap-1 rounded-lg bg-muted p-1">
           <.link
             :for={{key, label} <- @splits}
             :if={key != "team" || @teams}
@@ -227,15 +227,17 @@ defmodule GearedWeb.SpendCharts do
         </nav>
       </div>
       <p :if={@data.unassigned > 0} class="text-muted-foreground">
-        The total includes {usd(@data.unassigned)} of unassigned spend.
+        The total includes {usd(@data.unassigned)} of unassigned token cost.
       </p>
       <%= cond do %>
         <% @data.marks == [] -> %>
-          <p class="py-12 text-center text-muted-foreground">No priced spend in this range.</p>
+          <p class="py-12 text-center text-muted-foreground">
+            No token prices are available for this range.
+          </p>
         <% @id == "N5" -> %>
           <p class="pb-3">
-            Tile area shows spend in USD.
-            <span :if={@data.shade}>Darker purple means higher spend per merge. Gray means no attributed rate.</span>
+            Tile area shows token cost in USD.
+            <span :if={@data.shade}>Darker purple means higher token cost per merge. Gray means no attributed rate.</span>
           </p>
           <div class="relative h-[26rem] sm:aspect-[2/1] sm:h-auto">
             <div :for={row <- @data.marks}>
@@ -257,9 +259,9 @@ defmodule GearedWeb.SpendCharts do
           </div>
         <% true -> %>
           <p>
-            Groups needed to reach 50% of spend: <strong>{@data.half} of {@data.count}</strong>. For 80%: <strong>{@data.eighty} of {@data.count}</strong>.
+            Groups needed to reach 50% of token cost: <strong>{@data.half} of {@data.count}</strong>. For 80%: <strong>{@data.eighty} of {@data.count}</strong>.
           </p>
-          <GearedWeb.Charts.axes x="Groups by decreasing spend" y="Spend (USD)" />
+          <GearedWeb.Charts.axes x="Groups by decreasing token cost" y="Token cost (USD)" />
           <div class="flex gap-2">
             <div class="flex h-72 shrink-0 flex-col justify-between text-right text-xs tabular-nums text-muted-foreground">
               <span :for={i <- 4..0//-1}>{usd_short(hd(@data.marks).cost * i / 4)}</span>
@@ -291,7 +293,7 @@ defmodule GearedWeb.SpendCharts do
             </div>
           </div>
           <p class="text-muted-foreground">
-            Bars show spend from {usd(hd(@data.marks).cost)} down. Dashed lines mark the 50% and 80% thresholds.
+            Bars show token cost from {usd(hd(@data.marks).cost)} down. Dashed lines mark the 50% and 80% thresholds.
           </p>
           <p :if={@data.remaining > 0}>
             The chart shows the first {length(@data.marks)} groups. The remaining groups account for {usd(
@@ -300,7 +302,7 @@ defmodule GearedWeb.SpendCharts do
           </p>
       <% end %>
       <details :if={@data.marks != []}>
-        <summary class="cursor-pointer font-medium">Spend and share by group</summary>
+        <summary class="cursor-pointer font-medium">Token cost and share by group</summary>
         <div class="mt-2 max-h-80 overflow-auto">
           <.link
             :for={row <- @data.marks}
@@ -318,12 +320,12 @@ defmodule GearedWeb.SpendCharts do
   defp detail(row, total) do
     suffix =
       cond do
-        row.rate -> " · Spend per merge: #{usd(row.rate)}"
+        row.rate -> " · Token cost per merge: #{usd(row.rate)}"
         row[:running] && !row[:box] -> " · Cumulative share: #{share_label(row.running, total)}"
         true -> ""
       end
 
-    "#{row.name} · Spend: #{usd(row.cost)} · Share: #{share_label(row.cost, total)}#{suffix}"
+    "#{row.name} · Token cost: #{usd(row.cost)} · Share: #{share_label(row.cost, total)}#{suffix}"
   end
 
   defp shade(_, %{shade: false}), do: "bg-chart-1/25 text-foreground"

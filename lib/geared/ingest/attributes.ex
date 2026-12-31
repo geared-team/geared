@@ -68,7 +68,11 @@ defmodule Geared.Ingest.Attributes do
     "output_tokens",
     "cache_read_tokens",
     "cache_creation_tokens",
+    "cache_creation_5m_tokens",
+    "cache_creation_1h_tokens",
+    "speed",
     "cost_usd",
+    "cost_usd_micros",
     "duration_ms",
     "ttft_ms",
     # The model request of an api_request, and of a tool_decision
@@ -81,6 +85,7 @@ defmodule Geared.Ingest.Attributes do
     "reasoning_token_count",
     "cached_token_count",
     "cache_write_token_count",
+    "service_tier",
     # Gemini CLI api_response and tool_call.
     "cached_content_token_count",
     "thoughts_token_count",

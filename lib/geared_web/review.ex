@@ -4,7 +4,7 @@ defmodule GearedWeb.Review do
   (`GearedWeb.HomeLive`):
 
   - Signals: the verdicts that passed their gates: a change of the
-    changes per human hour or the cost per change that is better or worse
+    changes per human hour or the token cost per merge that is better or worse
     (`period/5`), and a tool failure jump, a silent source, a spike day and
     a forecast over the budget (`alert_signals/4`). The alert signals use
     the rules of the alerts (`Geared.Notify`, `Geared.Analytics.Alerts`),
@@ -15,7 +15,7 @@ defmodule GearedWeb.Review do
     page, Copy as text and the digest read them.
 
   The review compares the window of the page with the window of the same
-  length before it. Leverage and the cost per change come from
+  length before it. Leverage and the token cost per merge come from
   `GearedWeb.Answers`, with the interval of the change, as in the answers
   of the home page. The other changes use only the
   count gate.
@@ -116,7 +116,7 @@ defmodule GearedWeb.Review do
   def big(metric, cell),
     do: "#{if cell[:at_least?], do: "≥ "}#{Metrics.big(metric, cell.raw)}"
 
-  # Some tokens have no price, so the spend is a lower bound: "≥ $12.40".
+  # Some tokens have no price, so the token cost is a lower bound: "≥ $12.40".
   # The total cards, the Markdown and the digest read this cell.
   defp at_least(%{raw: raw} = cell, %{at_least?: true}) when is_number(raw),
     do: Map.merge(cell, %{value: "≥ " <> cell.value, at_least?: true})
@@ -305,7 +305,7 @@ defmodule GearedWeb.Review do
       %{
         id: "spike-#{day}",
         tone: :worse,
-        text: "Spend on #{day} was far above a normal day.",
+        text: "Token cost on #{day} was far above a normal day.",
         numbers:
           "#{Format.usd(s.cost)}, #{Float.round(s.cost / s.median, 1)} times the median day of #{Format.usd(s.median)}",
         href: Filters.path(%{from: day, to: day}, filters, "/sessions")
@@ -322,7 +322,7 @@ defmodule GearedWeb.Review do
           %{
             id: "budget",
             tone: :worse,
-            text: "Spend this month is over the budget.",
+            text: "Token cost this month is over the budget.",
             numbers: "#{Format.usd(burn.spent)} of #{Format.usd(budget)}",
             href: href
           }

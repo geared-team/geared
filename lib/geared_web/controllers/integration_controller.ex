@@ -4,12 +4,36 @@ defmodule GearedWeb.IntegrationController do
   plug :require_workspace
 
   defp require_workspace(conn, _) do
-    if get_session(conn, :demo), do: conn |> send_resp(:forbidden, "") |> halt(), else: conn
+    workspace = to_string(Geared.Tenant.id() || :default)
+
+    cond do
+      get_session(conn, :demo) ->
+        conn |> send_resp(:forbidden, "") |> halt()
+
+      conn.body_params["workspace"] != workspace ->
+        conn
+        |> put_flash(
+          :error,
+          "The active organization changed. Check the organization and enter the settings again."
+        )
+        |> redirect(to: ~p"/settings/integrations")
+        |> halt()
+
+      true ->
+        conn
+    end
   end
 
   # A regular POST keeps the encoded credentials out of LiveView crash reports.
-  def create(conn, %{"github_secret" => params}), do: save(conn, :github, params)
-  def create(conn, %{"smtp_secret" => params}), do: save(conn, :smtp, params)
+  def create(conn, _params), do: submit(conn, conn.body_params)
+
+  defp submit(conn, %{"github_secret" => params}), do: save(conn, :github, params)
+  defp submit(conn, %{"smtp_secret" => params}), do: save(conn, :smtp, params)
+
+  defp submit(conn, %{"chatgpt_secret" => params}), do: save(conn, :chatgpt, params)
+  defp submit(conn, %{"claude_secret" => params}), do: save(conn, :claude, params)
+
+  defp submit(conn, _), do: send_resp(conn, 400, "")
 
   defp save(conn, service, params) do
     path =

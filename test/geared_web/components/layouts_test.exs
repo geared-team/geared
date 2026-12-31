@@ -159,7 +159,7 @@ defmodule GearedWeb.LayoutsTest do
           {~p"/people/#{"ana@acme.dev"}", "people", "adoption", "ana"},
           {~p"/sessions/00000000-0000-4000-8000-000000000001", "people", "sessions", "00000000"},
           {~p"/tool-failures", "improve", "toolset", "Tool failures"},
-          {~p"/waste", "cost", "spend", "Waste"},
+          {~p"/waste", "cost", "token cost", "Waste"},
           {~p"/labels", "people", "attention", "Labels"}
         ] do
       {:ok, view, _} = live(conn, path)
@@ -168,7 +168,7 @@ defmodule GearedWeb.LayoutsTest do
 
       assert has_element?(
                view,
-               "#nav-#{group}-pages li[data-nav-label=#{parent}] #nav-drill[aria-current=page]",
+               "#nav-#{group}-pages li[data-nav-label=\"#{parent}\"] #nav-drill[aria-current=page]",
                label
              )
 

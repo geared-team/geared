@@ -19,6 +19,38 @@ The database TLS row shows the app setting and the protocol that PostgreSQL repo
 
 The SMTP indicator shows the configuration state. The scheduled GitHub indicator resets on restart. The maintenance history keeps completed results across restarts. See [monitoring](monitoring.md) for metrics and disk estimates. The TLS indicator reads the validity dates of a public certificate from `GEARED_TLS_CERT_FILE`. Mount only the public certificate, without its private key. Check certificates on Fly or Caddy separately if the file is unavailable. A date check cannot verify the certificate that a remote client receives.
 
+## Connect a cost report
+
+Only Geared admins can connect a provider or open **Enterprise spend**. Each connection is optional. Use a separate read-only key for each provider and organization. You do not need to enter prices or invoice amounts.
+
+1. Open **Settings > Integrations > Enterprise spend**.
+2. Create a key for the account that your team uses.
+   - For [Claude Enterprise](https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api), grant only `read:analytics`. The beta report must be available to your organization.
+   - For [ChatGPT Enterprise](https://learn.chatgpt.com/docs/enterprise/analytics-api?site_locale=en), enable Daily Usage Analytics. Create a workspace Admin key with only `enterprise.analytics.usage.read`. Enter the ChatGPT workspace ID in Geared. The older Codex analytics permission alone does not grant access.
+3. Paste the key into the field for that provider.
+4. Select **Save key**.
+5. Open **Token cost > Enterprise spend**. Select a month to check access.
+
+Use enterprise credentials. Keys for the OpenAI Platform and Claude Console are outside the scope of these instructions.
+
+Geared encrypts the credentials in the organization database. It sends read requests over HTTPS when you open the report or change the month. ChatGPT returns daily records for individual users. Geared sums usage and discards the records. It does not save the reports.
+
+## Read the enterprise report
+
+| Source | What the number covers | Unit |
+| --- | --- | --- |
+| Claude Enterprise | Claude Code usage across the organization after discounts and before credits | USD |
+| ChatGPT Enterprise | All workspace products, including ChatGPT and Codex | USD or credits, as reported by OpenAI |
+| Token cost | The estimated value of tokens in tracked sessions | USD |
+
+Geared keeps credits separate from dollars. It does not assign the full ChatGPT total to Codex. The provider reports can include work outside Geared. They cover complete UTC days only. Recent usage can arrive late. A missing report does not mean zero usage. Team and agent filters do not apply.
+
+For example, a workspace can report 800 credits while Geared estimates USD 120 for tracked sessions. The 800 credits cover the workspace. The USD 120 estimate does not tell you how much you paid. Check the invoice for seat fees, credits and taxes.
+
+Geared uses **Token cost** for budgets, forecasts and cost per merge. Connecting a provider does not change those metrics.
+
+To disconnect a provider, select **Remove settings** on its integration card. Revoke the key at the provider.
+
 ## Limit login requests
 
 Each server allows 30 attempts per minute per address for each login operation. Each email address can receive up to three login links in five minutes. A restart clears the counters.

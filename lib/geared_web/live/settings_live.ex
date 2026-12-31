@@ -1,6 +1,6 @@
 defmodule GearedWeb.SettingsLive do
   @moduledoc """
-  Monthly budgets and Slack webhooks for all spend and, when the org uses
+  Monthly budgets and Slack webhooks for all token cost and, when the org uses
   teams, for each team, a button that builds and sends a test digest, and
   how long Geared keeps raw rows. The page never shows a stored webhook
   URL, only its end.
@@ -233,7 +233,7 @@ defmodule GearedWeb.SettingsLive do
           <li>An alert when a team passes 80% and 100% of its monthly budget.</li>
           <li>One alert a month when the forecast for the month passes the budget.</li>
           <li>
-            At most one alert a day when the spend of the day is far above normal and at least {usd(
+            At most one alert a day when the daily token cost is far above normal and at least {usd(
               Application.get_env(:geared, :spike_alert)[:min_usd]
             )}.
           </li>
@@ -262,7 +262,7 @@ defmodule GearedWeb.SettingsLive do
               <tr>
                 <.th>Team</.th>
                 <.th numeric>Budget, USD</.th>
-                <.th numeric>Spent this month</.th>
+                <.th numeric>Token cost this month</.th>
                 <.th>Slack webhook</.th>
                 <.th numeric>Actions</.th>
               </tr>
@@ -332,7 +332,7 @@ defmodule GearedWeb.SettingsLive do
         </div>
         <.empty :if={@rows == []}>No budget or webhook yet. Add one below.</.empty>
         <p class="mt-3 text-xs text-muted-foreground">
-          Spend is the cost of all model requests in the calendar month, as on the home page. The digest of a team goes to the webhook of that team. A budget alert goes to the webhook of its team, else to the webhook for all teams.
+          Budgets use the estimated token cost for the calendar month. Your actual bill can differ. The digest of a team goes to the webhook of that team. A budget alert goes to the webhook of its team, else to the webhook for all teams.
         </p>
       </.card>
 
@@ -419,7 +419,7 @@ defmodule GearedWeb.SettingsLive do
         </.form>
         <p id="region-state" class="mt-3 text-xs text-muted-foreground">
           {if @region,
-            do: "The forecast on the spend page uses the public holidays of #{@region}.",
+            do: "The forecast on the Token cost page uses the public holidays of #{@region}.",
             else: "No holiday region. The forecast counts public holidays as normal days."} With a region, a past holiday counts as a normal day of the same weekday. A holiday in the rest of the month costs as much as a past holiday. This setting is for the whole install.
         </p>
       </.card>
@@ -455,7 +455,7 @@ defmodule GearedWeb.SettingsLive do
           {if @retention_days,
             do:
               "Geared deletes events, metric points and payloads older than #{@retention_days} days, once an hour.",
-            else: "Geared keeps every raw row."} The links between sessions and pull requests, and the pull requests, stay. A range that starts before the limit shows only the rows that are left. Leave the field blank to keep every row. The minimum is 32 days, because a budget alert needs the spend of the whole month.
+            else: "Geared keeps every raw row."} The links between sessions and pull requests, and the pull requests, stay. A range that starts before the limit shows only the rows that are left. Leave the field blank to keep every row. The minimum is 32 days, because a budget alert needs the token cost of the whole month.
         </p>
       </.card>
     </Layouts.app>

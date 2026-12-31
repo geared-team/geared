@@ -4,7 +4,7 @@ defmodule GearedWeb.ExportController do
   of the same query as its page, without pages: the same access rules
   (`Geared.Accounts.analytics_filters/3`), range, filters and sort. The
   `export/3` function of the page gives the rows. `cost-lines` is the
-  long file of the spend page, one row for each day, person, team, agent,
+  long file of the Token cost page, one row for each day, person, team, agent,
   model, repository and token type (`Geared.Analytics.CostLines`).
 
   The file goes out in parts of 1,000 lines, so a large file does not

@@ -196,7 +196,9 @@ defmodule Geared.Analytics.CostFlowTest do
     finding =
       filters |> Geared.Analytics.findings() |> Enum.find(&(&1.id == "spend-never-reached-main"))
 
-    assert finding.title == "#{round(share * 100)}% of the spend never reached main"
+    assert finding.title ==
+             "#{round(share * 100)}% of token cost came from work that did not reach main"
+
     assert finding.detail =~ GearedWeb.Format.usd(total)
     assert URI.parse(finding.link).path == "/waste"
   end

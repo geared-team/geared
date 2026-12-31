@@ -66,7 +66,7 @@ defmodule GearedWeb.DeliveryLive do
       %{key: "merge", label: "Time to merge (h)", numeric: true, csv: &merge_hours/1},
       %{key: "added", label: "Lines added", numeric: true, csv: &(&1.pr && &1.pr.additions)},
       %{key: "deleted", label: "Lines deleted", numeric: true, csv: &(&1.pr && &1.pr.deletions)},
-      %{key: "cost", label: "Cost (USD)", numeric: true, csv: & &1.cost}
+      %{key: "cost", label: "Token cost (USD)", numeric: true, csv: & &1.cost}
     ]
   end
 
@@ -292,7 +292,7 @@ defmodule GearedWeb.DeliveryLive do
 
       <GearedWeb.ChartLinks.explore section={:delivery} range={@range} access={@access} />
 
-      <.card id="change-costs" title="Session cost per merged PR, by agent">
+      <.card id="change-costs" title="Session token cost per merge, by agent">
         <.empty :if={@merged.changes == []} range={@range}>
           No agent change merged in this range.
         </.empty>
@@ -390,7 +390,7 @@ defmodule GearedWeb.DeliveryLive do
           class="mt-4"
         />
         <p class="mt-2 text-xs text-muted-foreground">
-          Sessions with events in this period. Costs use API list prices.
+          Sessions with events in this period. Token cost uses agent estimates or API list prices.
         </p>
         <.how id="funnel-how">
           <p>Codex cost is estimated from tokens and list prices.</p>
@@ -558,7 +558,7 @@ defmodule GearedWeb.DeliveryLive do
           </p>
           <.how id="pull-requests-how">
             <p>
-              Geared splits each session’s cost equally across its pull requests. The Cost column shows each pull request’s share.
+              Geared splits each session’s cost equally across its pull requests. The Token cost column shows each pull request’s share.
             </p>
           </.how>
         </div>

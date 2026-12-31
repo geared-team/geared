@@ -17,14 +17,30 @@ defmodule Geared.Rollups.Queue do
     :ok
   end
 
-  def enqueue_unpriced do
-    sessions =
-      from h in "session_hours",
-        where: h.estimated_cost > 0 or h.priced < h.requests,
-        distinct: true,
-        select: %{session_id: h.session_id}
+  # A price change affects the token breakdown even for a positive reported cost.
+  # Never replace a stored hour after retention deleted any of its requests.
+  def enqueue_prices(limit) do
+    hours =
+      from e in Geared.Activity.Event,
+        where: e.kind == "request" and not is_nil(e.session_id) and e.time >= ^limit,
+        group_by: [e.session_id, fragment("date_trunc('hour', ?)", e.time)],
+        select: %{
+          session_id: e.session_id,
+          hour: fragment("date_trunc('hour', ?)", e.time),
+          requests: count()
+        }
 
-    {count, _} = Repo.insert_all("rollup_queue", sessions, timeout: :infinity)
+    changes =
+      from r in subquery(hours),
+        join: h in "session_hours",
+        on: h.session_id == r.session_id and h.hour == r.hour and h.requests == r.requests,
+        select: %{
+          session_id: r.session_id,
+          hour: r.hour,
+          kinds: fragment("ARRAY['reprice']::text[]")
+        }
+
+    {count, _} = Repo.insert_all("rollup_changes", changes, timeout: :infinity)
     count
   end
 

@@ -65,7 +65,7 @@ defmodule GearedWeb.ToolCharts do
       rows: rows,
       count: length(eligible),
       note:
-        "Sizes cover #{grouped(sized)} of #{grouped(runs)} named runs. Both views show positive estimates for skills with measured runs. Estimates include load, cache and listing costs. Do not add them to request spend."
+        "Sizes cover #{grouped(sized)} of #{grouped(runs)} named runs. Both views show positive estimates for skills with measured runs. Estimates include load, cache and listing costs. Do not add them to request token cost."
     }
   end
 

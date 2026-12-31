@@ -403,7 +403,7 @@ defmodule GearedWeb.PeopleAccessTest do
       |> LazyHTML.query("#person-numbers-wendy\\@acme\\.com")
       |> Enum.to_list()
 
-    # Spend fell from $6 to $3: a neutral change, without a word. Cost also
+    # Token cost fell from $6 to $3: a neutral change, without a word. Cost also
     # fell from $6 to $3, but from one delivery, so its change is within
     # noise and its value has the low confidence label.
     text = LazyHTML.text(row)

@@ -336,6 +336,8 @@ defmodule Geared.Analytics.Savings do
         SELECT session_id, kind, id, time,
           CASE WHEN kind = 'request' THEN jsonb_build_object(
             'model', data->'model',
+            'speed', data->'speed',
+            'cache_creation_1h_tokens', data->'cache_creation_1h_tokens',
             'input_tokens', data->'input_tokens',
             'cache_read_tokens', data->'cache_read_tokens',
             'cache_creation_tokens', data->'cache_creation_tokens',
@@ -369,7 +371,7 @@ defmodule Geared.Analytics.Savings do
   defp request(key, time, d, window) do
     model = d["model"]
     read = d["cache_read_tokens"] || 0
-    list = Prices.estimate(model, d)
+    list = Prices.estimate(model, d, time)
     cost = Prices.reported(d)
 
     %{
@@ -381,7 +383,7 @@ defmodule Geared.Analytics.Savings do
       read: read,
       context: (d["input_tokens"] || 0) + read + (d["cache_creation_tokens"] || 0),
       output: d["output_tokens"] || 0,
-      prices: unit_prices(model),
+      prices: Prices.million_prices(model, d, time),
       scale: if((is_number(cost) and list) && list > 0, do: cost / list, else: 1.0)
     }
   end
@@ -396,16 +398,6 @@ defmodule Geared.Analytics.Savings do
     %{time: row.time, label: label, tokens: div(row.bytes, Context.bytes_per_token())}
   end
 
-  # The USD price of one token of each type, or nil without a list price.
-  defp unit_prices(model) do
-    Prices.split(model, %{
-      "input_tokens" => 1,
-      "cache_read_tokens" => 1,
-      "cache_creation_tokens" => 1,
-      "output_tokens" => 1
-    })
-  end
-
   @doc """
   Small sessions on a model with a cheaper alternative: the difference
   between the list cost of each request and the list cost of the same
@@ -417,8 +409,8 @@ defmodule Geared.Analytics.Savings do
         r <- s.requests,
         r.window,
         alt = cheaper[r.model],
-        now = Prices.estimate(r.model, r.data),
-        alt_cost = Prices.estimate(alt, r.data),
+        now = Prices.estimate(r.model, r.data, r.time),
+        alt_cost = Prices.estimate(alt, r.data, r.time),
         now > alt_cost do
       entry(s, r, (now - alt_cost) * r.scale, "#{r.model} to #{alt}")
     end
@@ -456,7 +448,7 @@ defmodule Geared.Analytics.Savings do
          p = first.prices,
          cost =
            (fresh * (p["cache_write"] - p["cache_read"]) + @summary_tokens * p["output"]) *
-             first.scale,
+             first.scale / 1_000_000,
          true <- total > cost do
       for {r, usd} <- saved, r.window, do: entry(s, r, usd * (1 - cost / total), nil)
     else
@@ -500,7 +492,8 @@ defmodule Geared.Analytics.Savings do
   defp carried?(item, r),
     do: DateTime.after?(r.time, item.first.time) and r.context >= item.first.context
 
-  defp read_usd(r, tokens), do: max(min(tokens, r.read), 0) * r.prices["cache_read"] * r.scale
+  defp read_usd(r, tokens),
+    do: max(min(tokens, r.read), 0) * r.prices["cache_read"] * r.scale / 1_000_000
 
   defp entry(s, r, usd, label),
     do: %{session: s.id, request: r.key, time: r.time, usd: usd, label: label}

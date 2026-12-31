@@ -1,9 +1,9 @@
 defmodule GearedWeb.WasteLive do
   @moduledoc """
-  The sessions behind a spend outcome or a waste node of the cost flow
+  The sessions behind a token cost outcome or a waste node of the cost flow
   (`Geared.Analytics.CostFlow`), for the window and filters of the page
   that linked here, as a `GearedWeb.Table`. Without a kind, the sessions
-  of all waste nodes: their total is the spend that never reached main
+  of all waste nodes: their total is the token cost that never reached main
   on the other pages (`Geared.Analytics.waste/1`).
   """
 
@@ -15,7 +15,7 @@ defmodule GearedWeb.WasteLive do
   alias GearedWeb.{PageAnswer, Table}
 
   @outcomes %{
-    "total" => "All main sessions with recorded spend.",
+    "total" => "All main sessions with recorded token cost.",
     "merged" => "Sessions linked to merged pull requests.",
     "in_progress" =>
       "Sessions with open or unsynced pull requests, or commits without a linked pull request.",
@@ -31,7 +31,7 @@ defmodule GearedWeb.WasteLive do
        "Code sessions with no commit, and closed pull requests. A session with both counts once, with the cost of both parts."},
     "no_commit_code" =>
       {"Code sessions with no commit",
-       "Sessions that edited code and made no commit. Geared counts all the spend of these sessions here."},
+       "Sessions that edited code and made no commit. Geared counts all the token cost of these sessions here."},
     "closed" =>
       {"Closed pull requests",
        "Sessions with a pull request that was closed without a merge. The cost of a session is split evenly across its pull requests."}
@@ -45,7 +45,8 @@ defmodule GearedWeb.WasteLive do
       %{key: "team", label: "Team", numeric: false, csv: & &1.team},
       %{
         key: "cost",
-        label: if(outcomes?, do: "Spend (USD)", else: "Spend that never reached main (USD)"),
+        label:
+          if(outcomes?, do: "Token cost (USD)", else: "Token cost that never reached main (USD)"),
         numeric: true,
         csv: & &1.cost
       }
@@ -122,7 +123,9 @@ defmodule GearedWeb.WasteLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
-        {if @outcomes?, do: "Spend by outcome · #{@title}", else: "Spend that never reached main"}
+        {if @outcomes?,
+          do: "Token cost by outcome · #{@title}",
+          else: "Token cost that never reached main"}
         <:actions>
           <.button
             id="all-sessions"
@@ -143,7 +146,7 @@ defmodule GearedWeb.WasteLive do
             navigate={Filters.path(@range, @access, "/spend")}
             variant="ghost"
           >
-            <.icon name="hero-arrow-left-micro" class="size-4" /> Spend
+            <.icon name="hero-arrow-left-micro" class="size-4" /> Token cost
           </.button>
         </:actions>
       </.page_header>
@@ -156,9 +159,9 @@ defmodule GearedWeb.WasteLive do
             do: "session",
             else: "sessions"} {PageAnswer.window_words(@range)}.
         <% else %>
-          {Table.count(@table.total)} sessions spent {if @cost, do: usd(@cost), else: "$0.00"} on code that never reached main {PageAnswer.window_words(
-            @range
-          )}.
+          {Table.count(@table.total)} sessions had a token cost of {if @cost,
+            do: usd(@cost),
+            else: "$0.00"} on code that never reached main {PageAnswer.window_words(@range)}.
         <% end %>
       </PageAnswer.answer>
       <.how id="waste-how" summary={"What counts here: #{@title}"}>

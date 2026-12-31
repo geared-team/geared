@@ -26,8 +26,7 @@ defmodule Geared.Rollups do
   The cost of a request comes from the cost rule of
   `Geared.Activity.Prices` when a builder runs: the reported cost, else
   the tokens times the price at the time of the request. `reprice/0`
-  builds the sessions with an estimated or unpriced cost again after a
-  price change.
+  updates the hours that still have all raw requests after a price change.
 
   The team, person and agent of a rollup row are those of its session
   (`Geared.Activity.SessionFacts`): the OpenTelemetry team and person when
@@ -46,10 +45,13 @@ defmodule Geared.Rollups do
   @measures ~w(commits human_seconds agent_seconds)
   @hour_tables ~w(session_hours session_hour_models session_hour_tools session_hour_decisions session_hour_prompts)
 
+  @token_fields ~w(input_tokens output_tokens cache_read_tokens cache_creation_tokens)
+
   # {column, SQL over the events of one session hour, value without events}.
   # `cost` and `estimated` come from the cost rule (`Geared.Activity.Prices`).
   defp event_sums do
     {edit, shell, web, web_prefix} = Attention.categories()
+    tokens = Enum.map_join(@token_fields, " + ", &"coalesce((data->>'#{&1}')::bigint, 0)")
 
     [
       {"project", "max(attributes->>'project') FILTER (WHERE kind = 'request')", nil},
@@ -58,11 +60,12 @@ defmodule Geared.Rollups do
       {"last", "max(time)", nil},
       {"requests", "count(*) FILTER (WHERE kind = 'request')", 0},
       {"priced", "count(cost) FILTER (WHERE kind = 'request')", 0},
+      {"priced_tokens", "sum(#{tokens}) FILTER (WHERE kind = 'request' AND cost IS NOT NULL)", 0},
       {"cost", "sum(cost) FILTER (WHERE kind = 'request')", nil},
       {"estimated_cost", "sum(cost) FILTER (WHERE kind = 'request' AND estimated)", nil}
     ] ++
       for(
-        t <- ~w(input_tokens output_tokens cache_read_tokens cache_creation_tokens),
+        t <- @token_fields,
         do: {t, "coalesce(sum((data->>'#{t}')::bigint) FILTER (WHERE kind = 'request'), 0)", 0}
       ) ++
       [
@@ -228,7 +231,6 @@ defmodule Geared.Rollups do
   # price keeps its reported cost as `unpriced`.
   def build("session_hour_models", filter) do
     parts = ~w(input cache_read cache_write output)
-    tokens = ~w(input_tokens output_tokens cache_read_tokens cache_creation_tokens)
     estimates = Prices.parts_sql("e", "pr")
 
     """
@@ -242,14 +244,14 @@ defmodule Geared.Rollups do
         width_bucket(extract(epoch FROM e.time - f.first_at)::float8 / 3600, ARRAY[0, 1, 2, 4, 8]::float8[]) AS age,
         #{Prices.cost_sql("e", "pr")} AS cost, #{Prices.estimated_sql("e", "pr")} AS estimated,
         pr.model IS NOT NULL AS listed,
-        #{Enum.map_join(tokens, ", ", &"(e.data->>'#{&1}')::bigint AS #{&1}")},
+        #{Enum.map_join(@token_fields, ", ", &"(e.data->>'#{&1}')::bigint AS #{&1}")},
         #{Enum.map_join(parts, ", ", &"#{estimates[&1]} AS p_#{&1}")}
       FROM e #{facts_join("e")} #{Prices.join_sql("e", "pr")}
     ),
     y AS (SELECT x.*, #{Enum.map_join(parts, " + ", &"p_#{&1}")} AS estimate FROM x)
     SELECT session_id, root, agent, team, person, hour, model, thread, agent_type, age,
       count(*), count(cost), sum(cost),
-      #{Enum.map_join(tokens, ", ", &"coalesce(sum(#{&1}), 0)")},
+      #{Enum.map_join(@token_fields, ", ", &"coalesce(sum(#{&1}), 0)")},
       #{Enum.map_join(parts, ", ", &"coalesce(sum(CASE WHEN listed AND estimate > 0 THEN p_#{&1} * cost / estimate END), 0)")},
       coalesce(sum(CASE WHEN NOT listed OR estimate <= 0 THEN cost END), 0),
       sum(cost) FILTER (WHERE estimated)
@@ -599,11 +601,20 @@ defmodule Geared.Rollups do
     """
   end
 
+  @doc "Sum priced tokens only when every row with tokens has a measured count."
+  def priced_tokens_sql do
+    """
+    CASE WHEN count(*) FILTER (WHERE priced_tokens IS NULL AND (#{Enum.join(@token_fields, " + ")}) > 0) = 0
+      THEN coalesce(sum(priced_tokens), 0) END
+    """
+  end
+
   defp days_sql do
     values =
       Enum.map_join(hour_values(), ", ", fn
         c when c in @day_key -> c
         "first" -> "min(first)"
+        "priced_tokens" -> priced_tokens_sql()
         c when c in ~w(last project) -> "max(#{c})"
         c -> "sum(#{c})"
       end)
@@ -663,9 +674,16 @@ defmodule Geared.Rollups do
       if days, do: refresh_retained_owners(ids)
     end
 
-    for {hour, sessions} <- Enum.group_by(retained, &elem(&1, 1), &elem(&1, 0)) do
+    {prices, changes} = Enum.split_with(retained, &(elem(&1, 2) == ["reprice"]))
+
+    for {hour, sessions} <- Enum.group_by(changes, &elem(&1, 1), &elem(&1, 0)) do
       refresh_hours(sessions, hour, DateTime.add(hour, 1, :hour))
     end
+
+    repriced =
+      for {hour, sessions} <- Enum.group_by(prices, &elem(&1, 1), &elem(&1, 0)),
+          id <- refresh_prices(sessions, hour),
+          do: {id, hour}
 
     for {day, sessions} <- Enum.group_by(retained, &floor_day(elem(&1, 1)), &elem(&1, 0)) do
       refresh_days(Enum.uniq(sessions), day, DateTime.add(day, 1, :day))
@@ -677,7 +695,9 @@ defmodule Geared.Rollups do
     end
 
     turn_hours =
-      for {id, hour, events} <- updates, Enum.any?(events, &(&1 != "skill_list")), reduce: %{} do
+      for {id, hour, events} <- updates,
+          Enum.any?(events, &(&1 not in ["skill_list", "reprice"])),
+          reduce: %{} do
         acc -> Map.update(acc, id, hour, &min_time(&1, hour))
       end
 
@@ -685,9 +705,56 @@ defmodule Geared.Rollups do
     # Expiry can change the prompt and stop evidence for the entire retained history.
     boundaries = if days, do: %{}, else: checkpoints(turn_hours)
     refresh_turns(ids ++ Map.keys(turn_hours), boundaries, limit)
-    refresh_savings(affected.(~w(request tool_result tool_size skill_list)), limit)
+    savings = affected.(~w(request tool_result tool_size skill_list))
+    refresh_savings(savings, limit)
 
+    combined = for {id, hour, kinds} <- changes, "reprice" in kinds, do: {id, hour}
+    refresh_price_savings(repriced ++ combined, savings, limit)
     State.mark_refreshed()
+  end
+
+  # Retention can remove earlier activity in an hour that still has every request.
+  defp refresh_prices(ids, hour) do
+    until = DateTime.add(hour, 1, :hour)
+    filter = "session_id = ANY($1) AND time >= $2 AND time < $3"
+    cols = Enum.join(columns("session_hours"), ", ")
+
+    %{rows: rows} =
+      Repo.query!(
+        """
+        UPDATE session_hours h SET priced = b.priced, priced_tokens = b.priced_tokens,
+          cost = b.cost, estimated_cost = b.estimated_cost
+        FROM (#{build("session_hours", filter)}) b(#{cols})
+        WHERE h.session_id = b.session_id AND h.hour = b.hour AND h.requests = b.requests
+        RETURNING h.session_id
+        """,
+        [ids, hour, until],
+        timeout: :infinity
+      )
+
+    updated = List.flatten(rows)
+    delete_from("session_hour_models", updated, :hour, hour, until)
+    insert("session_hour_models", filter, [updated, hour, until])
+    updated
+  end
+
+  # Repricing must preserve savings for hours whose raw requests expired.
+  defp refresh_price_savings(hours, savings, limit) do
+    prices = for {id, _} = key <- hours, id not in savings, do: key
+
+    if prices != [] do
+      sessions = prices |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+
+      for {hour, ids} <- Enum.group_by(prices, &elem(&1, 1), &elem(&1, 0)) do
+        delete_from("session_savings", ids, :hour, hour, DateTime.add(hour, 1, :hour))
+      end
+
+      keys = MapSet.new(prices, fn {id, hour} -> {id, DateTime.to_naive(hour)} end)
+
+      Savings.rows(sessions, limit)
+      |> Enum.filter(&MapSet.member?(keys, {&1.session_id, &1.hour}))
+      |> insert_savings()
+    end
   end
 
   defp with_children([]), do: []
@@ -906,8 +973,7 @@ defmodule Geared.Rollups do
   end
 
   @doc """
-  Queue sessions with estimated or unpriced requests after a price change.
-  Save the fingerprint in the same transaction. Pages use raw data for pending sessions.
+  Queue complete request hours and save the new price fingerprint in one transaction.
   """
   def reprice do
     locked(fn ->
@@ -916,14 +982,18 @@ defmodule Geared.Rollups do
       if Repo.one!(select(State.current(), [s], s.prices)) == fingerprint do
         0
       else
-        count = Queue.enqueue_unpriced()
-        Repo.update_all(State.current(), set: [prices: fingerprint])
-        count
+        queue_prices(fingerprint)
       end
     end)
   end
 
-  @version 2
+  defp queue_prices(fingerprint) do
+    count = Queue.enqueue_prices(retention_limit())
+    Repo.update_all(State.current(), set: [prices: fingerprint])
+    count
+  end
+
+  @version 4
 
   @doc """
   The version of the rollup definitions: the builders, the tool categories,
@@ -966,6 +1036,12 @@ defmodule Geared.Rollups do
       [],
       timeout: :infinity
     )
+  end
+
+  defp rebuild(from, 4) when from in [1, 2, 3] do
+    if from == 1, do: rebuild(1, 2)
+
+    queue_prices(Prices.fingerprint())
   end
 
   defp rebuild(_, _), do: State.restart_backfill()

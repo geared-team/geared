@@ -11,7 +11,7 @@ defmodule GearedWeb.Answers do
   none and what to do, and a `caveat` (or nil). With a ratio, it also has
   `size`: the median size of a delivery, its change and a `warning` when
   the ratio rose only because the changes became smaller. The answer of
-  the cost per change has a `warning` (or nil) when the cost fell and the
+  the token cost per merge has a `warning` (or nil) when the cost fell and the
   changes became smaller.
 
   A change is within noise when either period has a low confidence base,
@@ -53,13 +53,14 @@ defmodule GearedWeb.Answers do
   @moves [
     ratio:
       {"changes per human hour", "more changes per human hour", "fewer changes per human hour"},
-    friction: {"cost per change", "a lower cost per change", "a higher cost per change"}
+    friction:
+      {"token cost per merge", "a lower token cost per merge", "a higher token cost per merge"}
   ]
 
   @doc """
   The overall answer of the home page, from `total`, the overview total of
   the window, and the two answers of `answers/3`. It leads with the
-  three totals, Delivered, Spend and Human time, then gives the cost of
+  three totals, Delivered, Token cost and Human time, then gives the cost of
   each change. Without a delivery, it names the next step: the sentence of
   the answer of the changes per human hour, such as how to connect GitHub. Then it says
   which ratios changed against the period before. The tone, from the
@@ -117,7 +118,7 @@ defmodule GearedWeb.Answers do
   defp totals(total, _answers) do
     cost =
       total.spend_per_delivery &&
-        " That is #{Metrics.format(:cost_per_change, total.spend_per_delivery)} for each change."
+        " Token cost per merge was #{Metrics.format(:cost_per_change, total.spend_per_delivery)}."
 
     "Agents delivered #{changes(total.deliveries)} for #{Metrics.format(:spend, total.spend)} and #{Metrics.format(:human_hours, total.human_hours)} of your people.#{cost}"
   end
@@ -296,8 +297,8 @@ defmodule GearedWeb.Answers do
     do:
       " Autonomous sessions delivered #{changes(n)} more. The changes per human hour do not count them."
 
-  # A cost per change without spend or without a delivery is undefined, so
-  # the value is "–". `warning` is a sentence when the cost per change
+  # A token cost per merge without spend or without a delivery is undefined, so
+  # the value is "–". `warning` is a sentence when the token cost per merge
   # fell and the changes of all sessions became smaller (`shrink/3`).
   defp friction(%{spend: spend}, _previous) when spend == 0, do: %{value: "–"}
   defp friction(%{deliveries: 0}, _previous), do: %{value: "–"}
@@ -310,7 +311,7 @@ defmodule GearedWeb.Answers do
       warning:
         if drop && previous.spend_per_delivery &&
              now.spend_per_delivery < previous.spend_per_delivery do
-          "The median size fell by #{drop}%, so part of the drop in cost per change can come from smaller changes."
+          "The median size fell by #{drop}%, so part of the drop in token cost per merge can come from smaller changes."
         end
     }
   end
@@ -336,7 +337,7 @@ defmodule GearedWeb.Answers do
   # `filters`.
 
   @doc """
-  Show the forecast or current spend against the budget. The budget chart
+  Show the forecast or current token cost against the budget. The budget chart
   shows the forecast even when there is no budget.
   """
   def spend_forecast(%{forecast: %{end: forecast}, budget: budget} = burn)
@@ -348,7 +349,7 @@ defmodule GearedWeb.Answers do
 
   def spend_forecast(%{budget: budget} = burn) when is_number(budget),
     do:
-      "#{usd(burn.spent)} of the #{usd(budget)} budget is spent in #{Calendar.strftime(burn.today, "%B")}."
+      "Token cost for #{Calendar.strftime(burn.today, "%B")} is #{usd(burn.spent)} of the #{usd(budget)} budget."
 
   def spend_forecast(_burn), do: nil
 
@@ -391,7 +392,7 @@ defmodule GearedWeb.Answers do
     do: "No model request had a cost #{PageAnswer.window_words(range)}."
 
   def context(now, before, total, range, filters) do
-    "#{Metrics.name(:context_cost)} cost #{Metrics.format(:context_cost, now)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:context_cost, now, before, filters)}. That is #{percent(now / total)} of token spend."
+    "#{Metrics.name(:context_cost)} cost #{Metrics.format(:context_cost, now)} #{PageAnswer.window_words(range)}#{PageAnswer.change_part(:context_cost, now, before, filters)}. That is #{percent(now / total)} of token cost."
   end
 
   @doc """

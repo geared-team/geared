@@ -1,15 +1,15 @@
 defmodule GearedWeb.DashboardLive do
   @moduledoc """
-  The spend page at `/spend`: what do we spend, and do we stay in budget?
+  The Token cost page at `/spend` compares token cost with the budget.
   It follows the page anatomy of `docs/archive/vision.md`:
 
   1. The question, as the title.
-  2. The answer: the spend with its change, and the forecast of the month
+  2. The answer: the token cost with its change, and the forecast of the month
      against the budget (`GearedWeb.Answers.spend/4`). One freshness line.
-  3. Breakdown: the spend by day or week as bars, and the budget of this
+  3. Breakdown: the token cost by day or week as bars, and the budget of this
      month with its forecast.
   4. The findings of the area.
-  5. One table with a switch (`split`): the spend by person with the
+  5. One table with a switch (`split`): the token cost by person with the
      Unassigned row (the default), by model with the unpriced mark, by
      repository, by agent, by issue key, and by team when the org uses
      teams (`breakdown/4`). It has pages, and its CSV export follows the
@@ -20,7 +20,7 @@ defmodule GearedWeb.DashboardLive do
      person, team, agent, model, repository and token type
      (`Geared.Analytics.CostLines`), for a spreadsheet pivot.
 
-  A member sees the totals, not the spend or the names of other people.
+  A member sees the totals, not the token cost or the names of other people.
   """
 
   use GearedWeb, :live_view
@@ -53,7 +53,7 @@ defmodule GearedWeb.DashboardLive do
   """
   def splits(teams?), do: Enum.filter(@splits, &(teams? or elem(&1, 0) != "team"))
 
-  # Only admins and leads see the spend of each person.
+  # Only admins and leads see the token cost of each person.
   defp visible?("person", access), do: access.visible == :all
   defp visible?(_split, _access), do: true
 
@@ -77,12 +77,12 @@ defmodule GearedWeb.DashboardLive do
 
     share = %{
       key: nil,
-      label: "Share of spend (%)",
+      label: "Share of token cost (%)",
       numeric: true,
       csv: &(&1[:share] && &1.share * 100)
     }
 
-    # The part of the spend that is an estimate from tokens and list prices
+    # The part of the token cost that is an estimate from tokens and list prices
     # (`Geared.Activity.Prices`). The page shows it when a row has one.
     estimated = %{
       key: "estimated",
@@ -175,19 +175,19 @@ defmodule GearedWeb.DashboardLive do
   end
 
   @doc """
-  The rows of a breakdown of the spend, with the numbers of the cards that
+  The rows of a breakdown of the token cost, with the numbers of the cards that
   it replaced:
 
   - `rows`: the rows with a person, model, repository, agent, issue key or
     team. Each row has a `name`, an `id` for the DOM, an `href` or nil, the
     `spend` and the values of the other columns of `columns/1`.
-  - `footer`: the rows that stay last: Unassigned when it has spend, and
+  - `footer`: the rows that stay last: Unassigned when it has token cost, and
     the total of the sessions for the repository, agent and issue splits.
-  - `coverage`: the share of the spend in `rows`, or nil.
-  - `total`: the spend that the shares divide, or nil without shares.
+  - `coverage`: the share of the token cost in `rows`, or nil.
+  - `total`: the token cost that the shares divide, or nil without shares.
 
-  Person, model and team split the spend of the answer (`Analytics.headline/1`). Repository and
-  agent and issue key split the same spend, by the sessions with an event
+  Person, model and team split the token cost of the answer (`Analytics.headline/1`). Repository and
+  agent and issue key split the same token cost, by the sessions with an event
   in the range (`Geared.Analytics.Delivery.cost_split/2`). These read data
   older than the raw rows, as the delivery page does, so all time starts
   at 1970.
@@ -275,7 +275,7 @@ defmodule GearedWeb.DashboardLive do
       end
 
     # A session takes its repository from its commits, its pull requests or
-    # where it started, so Unassigned is not the spend that never reached
+    # where it started, so Unassigned is not the token cost that never reached
     # main (`Geared.Analytics.waste/1`), and the row says so.
     unassigned =
       allocation.unassigned
@@ -339,7 +339,7 @@ defmodule GearedWeb.DashboardLive do
 
   defp unassigned_note("repo"),
     do:
-      "the sessions with no commit, pull request or start repository. It is not the spend that never reached main."
+      "the sessions with no commit, pull request or start repository. It is not the token cost that never reached main."
 
   defp unassigned_note("issue"), do: "the sessions without a pull request with an issue key."
   defp unassigned_note(_split), do: nil
@@ -466,7 +466,7 @@ defmodule GearedWeb.DashboardLive do
   The spend by month of `split` for the last 12 months to the newest event
   (`Geared.Analytics.CostLines.by_month/2`), whatever the range: the
   #{@month_rows} rows with the highest total, then one row for the others,
-  the Unassigned row and the total row. The months add up to the spend of
+  the Unassigned row and the total row. The months add up to the token cost of
   each month, so repository, agent and issue count the cost of the
   requests in the month, not the whole cost of the sessions as the table
   above.
@@ -512,8 +512,35 @@ defmodule GearedWeb.DashboardLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} range={@range}>
       <.page_header>
-        Spend
+        Token cost
+        <:actions>
+          <.button
+            id="token-usage"
+            navigate={Filters.path(@range, @access, "/spend/usage")}
+            variant="outline"
+          >Speed and cache</.button>
+          <.button
+            :if={@current_scope.role == "admin" && @current_scope.user && Geared.Tenant.id() != :demo}
+            id="provider-costs"
+            href={~p"/spend/providers"}
+            variant="outline"
+          >Enterprise spend</.button>
+        </:actions>
       </.page_header>
+      <p class="text-sm text-muted-foreground">
+        Token cost is an estimate. Subscriptions and discounts can change your actual bill.
+      </p>
+      <.how id="token-pricing" summary="How does Geared estimate token cost?">
+        <p>
+          Geared keeps positive estimates from agents. If an agent reports no cost or zero for a request with tokens, Geared uses API list prices when available.
+        </p>
+        <p>
+          Geared applies fast mode and long context rates for supported models. If the speed is missing, Geared assumes standard speed.
+        </p>
+        <p>
+          If the cache write duration is unknown, Geared assumes 5 minutes for Claude and 30 minutes for supported Codex models.
+        </p>
+      </.how>
 
       <div
         :if={@empty?}
@@ -572,17 +599,17 @@ defmodule GearedWeb.DashboardLive do
       </div>
 
       <div class="grid gap-3 lg:grid-cols-2">
-        <.card id="trend-cost" title={"Spend by #{@bucket}, USD"}>
+        <.card id="trend-cost" title={"Token cost by #{@bucket}, USD"}>
           <.empty :if={!@average} range={@range}>
             {if @missing_cost?,
               do: "No session has a price in this range.",
-              else: "No spend in this range."}
+              else: "No token cost in this range."}
           </.empty>
           <Charts.stacked_columns
             :if={@average}
             id="chart-cost"
             x_axis={String.capitalize(@bucket)}
-            y_axis="Spend (USD)"
+            y_axis="Token cost (USD)"
             buckets={@buckets}
             series={@agent_series}
             values={@cost_by}
@@ -595,7 +622,7 @@ defmodule GearedWeb.DashboardLive do
           />
           <.async_result :let={spike} assign={@spike}>
             <p :if={spike} id="spend-spike" class="mt-3 text-sm">
-              Spend on {Calendar.strftime(spike.day, "%b %-d")}: <span class="font-semibold tabular-nums">{usd(spike.cost)}</span>, {Float.round(
+              Token cost on {Calendar.strftime(spike.day, "%b %-d")}: <span class="font-semibold tabular-nums">{usd(spike.cost)}</span>, {Float.round(
                 spike.cost / spike.median,
                 1
               )} times the prior daily median.
@@ -651,7 +678,7 @@ defmodule GearedWeb.DashboardLive do
 
       <.card
         id="spend-breakdown"
-        title={"Spend by #{String.downcase(label(@split))}#{if @months?, do: " and month"}"}
+        title={"Token cost by #{String.downcase(label(@split))}#{if @months?, do: " and month"}"}
       >
         <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
           <nav id="split-switch" aria-label="Breakdown">
@@ -689,7 +716,7 @@ defmodule GearedWeb.DashboardLive do
         <.async_result :let={b} assign={@breakdown}>
           <:loading><.loading_card /></:loading>
           <p :if={is_nil(b)} id="spend-hidden" class="text-sm text-muted-foreground">
-            Only admins and leads see the spend of each person. Your own spend is on <.link
+            Only admins and leads see the token cost of each person. Your own token cost is on <.link
               navigate={~p"/people/#{@current_scope.user.email}"}
               class="underline"
             >
@@ -781,7 +808,7 @@ defmodule GearedWeb.DashboardLive do
     </div>
     <.how id="spend-months-how">
       <p>
-        By month shows the last 12 months to the newest data, whatever the range above. The filters apply. Each month counts the cost of the model requests in the month, at API list price, so the total row is the spend of each month. A session with two repositories or issue keys splits its cost evenly across them. Unassigned is the cost of the requests without a value, such as a session without a repository.
+        By month shows the last 12 months to the newest data, whatever the range above. The filters apply. The total row shows the token cost of model requests in each month. A session with two repositories or issue keys splits its cost evenly across them. Unassigned is the cost of the requests without a value, such as a session without a repository.
       </p>
     </.how>
     """
@@ -899,17 +926,17 @@ defmodule GearedWeb.DashboardLive do
 
   defp how_text("person"),
     do:
-      "The rows are in name order until you pick a column. Unassigned is the spend of sessions without a person, such as OpenCode sessions."
+      "The rows are in name order until you pick a column. Unassigned is the token cost of sessions without a person, such as OpenCode sessions."
 
   defp how_text("model"),
     do:
-      "Codex sends no cost. Geared uses token counts and list prices. From October 6, 2026, Codex auto-review costs $0 for ChatGPT sign-ins. If the sign-in method is missing, Geared checks for a ChatGPT account ID. Other usage without a price shows \"not priced\" and stays out of the spend. Unassigned is the spend without a model."
+      "From October 6, 2026, Codex auto-review costs $0 for ChatGPT sign-ins. If the sign-in method is missing, Geared checks for a ChatGPT account ID. Other usage without a price shows \"not priced\" and stays out of the token cost. Unassigned is the token cost without a model."
 
-  defp how_text("team"), do: "Unassigned is the spend of the sessions without a team."
+  defp how_text("team"), do: "Unassigned is the token cost of the sessions without a team."
 
   defp how_text("plan"),
     do:
-      "API list prices can differ from your subscription bill. Claude Code sends the plan of its account. Use above the limits of a plan is extra usage, billed at API rates. Geared cannot see which requests were extra usage. Team and Enterprise admins see the extra usage of each member in Claude, in Organization settings > Usage. No plan sent is the spend of the other agents and of Claude Code sessions without a plan, also all sessions before 2 December 2026, when Geared started to store the plan."
+      "API list prices can differ from your subscription bill. Claude Code sends the plan of its account. Geared cannot identify extra charges for individual requests. The No plan sent row includes sessions without a plan label."
 
   defp how_text("issue"),
     do:
@@ -917,11 +944,11 @@ defmodule GearedWeb.DashboardLive do
 
   defp how_text("agent"),
     do:
-      "Each session counts its requests in the range. The agent of a session is the agent that sent its requests. Unassigned is the spend of the sessions without an agent."
+      "Each session counts its requests in the range. The agent of a session is the agent that sent its requests. Unassigned is the token cost of the sessions without an agent."
 
   defp how_text("repo"),
     do:
-      "Each session counts its requests in the range. The repository of a session comes from its commits and pull requests. A session without them takes the repository where it started. The cost of a session is split evenly across its repositories. Only repositories with a GitHub remote show here. Unassigned is the spend of the sessions without a repository."
+      "Each session counts its requests in the range. The repository of a session comes from its commits and pull requests. A session without them takes the repository where it started. The cost of a session is split evenly across its repositories. Only repositories with a GitHub remote show here. Unassigned is the token cost of the sessions without a repository."
 
   attr :burn, :map, required: true
   attr :agent, :string, required: true
@@ -930,7 +957,7 @@ defmodule GearedWeb.DashboardLive do
     ~H"""
     <p id="burn-summary" class="mb-3 text-sm">
       <span class="font-semibold tabular-nums">{usd(@burn.spent)}</span>
-      spent in {Calendar.strftime(@burn.today, "%B")}{budget_share(@burn)}.
+      in token costs for {Calendar.strftime(@burn.today, "%B")}{budget_share(@burn)}.
       <span :if={@burn.forecast}>
         Forecast for {Calendar.strftime(@burn.last_day, "%b %-d")}:
         <span class="font-semibold tabular-nums">{usd(@burn.forecast.end)}</span>

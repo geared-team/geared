@@ -64,7 +64,7 @@ defmodule GearedWeb.SessionsLive do
       %{key: "outcome", label: "Outcome", numeric: false, csv: &outcome_label(&1.outcome)},
       %{key: "duration", label: "Duration (min)", numeric: true, csv: &minutes(&1.duration)},
       %{key: "human", label: "Human time (min)", numeric: true, csv: &minutes(&1.human)},
-      %{key: "cost", label: "Cost (USD)", numeric: true, csv: & &1.cost},
+      %{key: "cost", label: "Token cost (USD)", numeric: true, csv: & &1.cost},
       %{key: "estimated", label: "Estimated (USD)", numeric: true, csv: &(&1.estimated || 0.0)},
       %{key: "commits", label: "Commits", numeric: true, csv: & &1.commits},
       %{key: "pull_requests", label: "Pull requests", numeric: true, csv: & &1.pull_requests}

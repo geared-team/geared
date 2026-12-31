@@ -96,6 +96,7 @@ defmodule GearedWeb.Router do
     live_session :pages, on_mount: [{GearedWeb.UserAuth, :require_authenticated}] do
       live "/", HomeLive
       live "/spend", DashboardLive
+      live "/spend/usage", TokenUsageLive
       live "/adoption", PeopleLive
       live "/people/:person", PersonLive
       live "/setup", SetupLive, :laptop
@@ -137,6 +138,7 @@ defmodule GearedWeb.Router do
       live "/settings/instance", InstanceLive, :general
       live "/settings/audit", InstanceLive, :audit
       live "/settings/integrations", IntegrationsLive
+      live "/spend/providers", ProviderCostsLive
     end
 
     live_session :system,

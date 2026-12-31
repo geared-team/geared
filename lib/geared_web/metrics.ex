@@ -66,9 +66,9 @@ defmodule GearedWeb.Metrics do
       count: :interactive
     },
     cost_per_change: %{
-      name: "All spend per merged PR",
+      name: "Token cost per merge",
       base:
-        "all agent spend, including work that did not merge, divided by the number of merged pull requests that agents helped with",
+        "total token cost, including work that did not merge, divided by the number of merged pull requests that agents helped with",
       short: "includes work that did not merge",
       unit: "USD",
       format: &Format.usd/1,
@@ -77,9 +77,10 @@ defmodule GearedWeb.Metrics do
       count: :deliveries
     },
     spend: %{
-      name: "Spend",
-      base: "what all model requests cost at API list price",
-      short: "at API list price",
+      name: "Token cost",
+      base:
+        "estimated cost of all model requests from agent estimates or API list prices. Your actual bill can differ",
+      short: "based on agent estimates or API list prices",
       unit: "USD",
       format: &Format.usd/1,
       direction: :neutral,
@@ -89,7 +90,7 @@ defmodule GearedWeb.Metrics do
     context_cost: %{
       name: "Repeated context",
       base:
-        "cost of the cache read tokens: the conversation so far and the fixed context, such as CLAUDE.md and the tool definitions, which the model reads again on each request, at API list price",
+        "cost of the cache read tokens: the conversation so far and the fixed context, such as CLAUDE.md and the tool definitions, which the model reads again on each request, based on agent estimates or API list prices",
       short: "cache read tokens",
       unit: "USD",
       format: &Format.usd/1,
@@ -109,7 +110,7 @@ defmodule GearedWeb.Metrics do
       count: :active
     },
     spend_per_person: %{
-      name: "Spend per active person",
+      name: "Token cost per active person",
       base: "cost of all model requests divided by the active people",
       short: "per active person",
       unit: "USD",
@@ -260,7 +261,7 @@ defmodule GearedWeb.Metrics do
   def name(metric), do: get(metric).name
   def short(metric), do: get(metric).short
 
-  @doc "The label with the base, for example \"Spend: what all model requests cost at API list price\"."
+  @doc "The label with the base, for example \"Token cost: estimated cost of all model requests from agent estimates or API list prices. Your actual bill can differ\"."
   def label(metric), do: "#{name(metric)}: #{get(metric).base}"
 
   @doc "The value in the unit of `metric`. Nil, a value that Geared cannot know, is \"–\"."

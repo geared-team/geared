@@ -452,7 +452,7 @@ defmodule GearedWeb.HomeLive do
           <p>
             Deliveries include autonomous work. Changes per human hour counts only interactive work.
           </p>
-          <p>Spend includes unmerged work. Unassigned sessions have no team.</p>
+          <p>Token cost includes unmerged work. Unassigned sessions have no team.</p>
         </.how>
       </.card>
 
@@ -519,7 +519,7 @@ defmodule GearedWeb.HomeLive do
         <.change :if={@cell.change} id={"#{@id}-change"} change={@cell.change} />
       </div>
       <p :if={@cell[:at_least?]} id={"#{@id}-at-least"} class="mt-2 text-xs text-muted-foreground">
-        Some requests have no price, so the spend is at least this.
+        Some requests have no price, so the token cost is at least this.
         <.link navigate={@priced_href} class="underline hover:text-foreground">
           What has no price
         </.link>

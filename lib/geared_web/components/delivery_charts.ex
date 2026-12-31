@@ -74,9 +74,10 @@ defmodule GearedWeb.DeliveryCharts do
   end
 
   defp day_label(d) do
-    cost = if d.spend, do: usd(d.spend), else: "No spend data"
-    rate = if d.rate, do: " · Spend per merge: #{usd(d.rate)}", else: ""
-    "#{Calendar.strftime(d.date, "%a, %b %-d, %Y")} · Spend: #{cost} · Merges: #{d.merges}#{rate}"
+    cost = if d.spend, do: usd(d.spend), else: "No token cost data"
+    rate = if d.rate, do: " · Token cost per merge: #{usd(d.rate)}", else: ""
+
+    "#{Calendar.strftime(d.date, "%a, %b %-d, %Y")} · Token cost: #{cost} · Merges: #{d.merges}#{rate}"
   end
 
   defp day_path(query, date) do
@@ -94,7 +95,7 @@ defmodule GearedWeb.DeliveryCharts do
 
     ~H"""
     <p class="mb-4 text-sm text-muted-foreground">
-      Darker days have higher spend. Gray means no spend data. Sessions and merges can occur on different days.
+      Darker days have higher token cost. Gray means no token cost data. Sessions and merges can occur on different days.
     </p>
     <GearedWeb.Charts.axes x="Day of week" y="Week" />
     <div class="max-h-[36rem] overflow-auto">
@@ -175,13 +176,13 @@ defmodule GearedWeb.DeliveryCharts do
 
     ~H"""
     <div class="mb-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-      <span>Period spend per merge <strong>{if @period, do: usd(@period), else: "N/A"}</strong></span>
+      <span>Period token cost per merge <strong>{if @period, do: usd(@period), else: "N/A"}</strong></span>
       <span :if={@mean}>Average daily rate <strong>{usd(@mean)}</strong></span>
       <span :if={@limits != []} class="text-muted-foreground">Limits {usd(hd(@limits))} to {usd(
         List.last(@limits)
       )}</span>
     </div>
-    <GearedWeb.Charts.axes x="Day" y="Spend per merge (USD)" />
+    <GearedWeb.Charts.axes x="Day" y="Token cost per merge (USD)" />
     <div class="flex">
       <div class="relative w-16 shrink-0 text-xs tabular-nums">
         <span
@@ -235,14 +236,14 @@ defmodule GearedWeb.DeliveryCharts do
             ></span>
             <span class="font-semibold">{if d.rate, do: usd_short(d.rate)}</span>
             <span class="mt-auto pt-2">{Calendar.strftime(d.date, "%b %-d")}</span>
-            <span class="text-muted-foreground">{if d.spend, do: usd_short(d.spend), else: "N/A"} spent</span>
+            <span class="text-muted-foreground">{if d.spend, do: usd_short(d.spend), else: "N/A"} in token costs</span>
             <span class="text-muted-foreground">{d.merges} merged</span>
           </.link>
         </div>
       </div>
     </div>
     <p class="mt-4 text-xs text-muted-foreground">
-      Each dot divides daily spend by merges. Days without merges contribute spend only to the period rate.
+      Each dot divides daily token cost by merges. Days without merges contribute token cost only to the period rate.
       The blue line averages the daily rates. Dashed lines show two standard deviations after 20 days with rates.
     </p>
     """
@@ -425,7 +426,7 @@ defmodule GearedWeb.DeliveryCharts do
       Peaks show common costs within each group. A vertical line marks the median. Groups below ten merges show individual dots.
     </p>
     <GearedWeb.Charts.axes
-      x="Cost per pull request (USD, log scale)"
+      x="Token cost per pull request (USD, log scale)"
       y={
         case @mode do
           "person" -> "Person"

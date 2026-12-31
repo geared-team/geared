@@ -12,16 +12,14 @@ defmodule Geared.Activity.Prices do
 
   ## Cost rule
 
-  The cost of a request is the cost that the agent reports (Claude Code
-  and OpenCode send `cost_usd`). A request without a reported cost (Codex,
-  Gemini CLI, Cursor) gets an estimate: its stored tokens times the price of its
-  model at its time. Codex auto-review is included for ChatGPT accounts
-  from October 6, 2026. Other requests without a price give nil. Older
-  releases stored the estimate in the event with `cost_estimated`, and the
-  rule ignores that stored value, so old events get the current prices too.
+  Geared uses a positive reported cost. It accepts a reported zero only when the request used no tokens.
+  Otherwise, Geared estimates the cost from the token counts and the model price at the time of the request.
+  ChatGPT accounts include Codex auto-review from October 6, 2026. Other requests without a price give nil.
+  Geared ignores estimates that older releases stored with `cost_estimated`.
 
-  The estimate leaves out long context prices (above 272K input tokens for
-  OpenAI, above 200K for Gemini 3.1 Pro) and fast mode, so it can be low.
+  Each request uses one rate for its model, speed and full input length.
+  Geared uses the standard rate when the agent omits the speed.
+  Claude one-hour writes replace the base rate for their share of cache writes.
 
   ## Where the rule runs
 
@@ -29,8 +27,7 @@ defmodule Geared.Activity.Prices do
   (`Geared.Rollups`): the builders join the requests with `sql/0` and use
   `cost_sql/2`. The parts of a window outside the stored hours and the
   session page run the same SQL at read time. A stored rollup row keeps
-  the prices of its build, so `Geared.Rollups.reprice/0` queues sessions
-  with an estimated or unpriced request when the fingerprint changes. Pricing every page at read time would
+  the prices of its build, so `Geared.Rollups.reprice/0` queues complete request hours when the fingerprint changes. Pricing every page at read time would
   need every reader of the stored cost to join the requests, which the
   hour and day rows do not keep.
 
@@ -72,24 +69,63 @@ defmodule Geared.Activity.Prices do
   defp parts({input, cached, output}), do: {input, cached, output, input}
   defp parts({input, cached, output, write}), do: {input, cached, output, write}
 
+  # https://developers.openai.com/api/docs/pricing
+  # https://platform.claude.com/docs/en/about-claude/pricing
+  # https://aistudio.google.com/docs/pricing
+  @openai ~w(gpt-6.3-astra gpt-6.2-astra gpt-6.2-sol gpt-6.1-sol gpt-6.1-terra gpt-6-astra gpt-6-sol gpt-6-luna)
+  @long_context @openai ++ ~w(gpt-5.6-terra gpt-5.6-sol gpt-5.6-luna gpt-5.5)
+  @fast @openai ++
+          ~w(claude-opus-5 claude-opus-5-5 claude-opus-5-6 claude-fable-5-2 claude-mythos-5-2)
+  @ultra ~w(gpt-6.2-sol gpt-6.2-astra)
+  @ultra_end ~U[2027-03-01 08:00:00Z]
+
+  defp context(model) when model in @long_context, do: {272_000, 2, 1.5}
+  defp context("gemini-3.1-pro-preview"), do: {200_000, 2, 1.5}
+  defp context("claude-haiku-5-5"), do: {100_000, 5, 5}
+  defp context(_), do: {nil, 1, 1}
+
+  defp speeds(model) when model in @ultra, do: [{"normal", 1}, {"fast", 2}, {"ultrafast", 3}]
+  defp speeds("gpt-6.1-sol"), do: [{"normal", 1}, {"fast", 2}, {"ultrafast", 6}]
+  defp speeds(model) when model in @fast, do: [{"normal", 1}, {"fast", 2}]
+  defp speeds(_), do: [{"normal", 1}]
+
+  # Both the rollups and the Elixir estimates select from these same rates.
+  defp rates(p) do
+    {threshold, input, output} = context(p.model)
+
+    bands =
+      if threshold,
+        do: [{0, threshold, 1, 1}, {threshold + 1, nil, input, output}],
+        else: [{0, nil, 1, 1}]
+
+    for {speed, multiplier} <- speeds(p.model), {low, high, i, o} <- bands do
+      %{
+        speed: speed,
+        low: low,
+        high: high,
+        input: p.input * i * multiplier,
+        cache_read: p.cache_read * i * multiplier,
+        cache_write: p.cache_write * i * multiplier,
+        output: p.output * o * multiplier
+      }
+    end
+  end
+
   @doc "A hash of the price periods and the request cost rule."
   def fingerprint do
-    :crypto.hash(:sha256, :erlang.term_to_binary({periods(), cost_sql("e", "p")}))
+    :crypto.hash(:sha256, [sql(), join_sql("e", "p"), cost_sql("e", "p")])
     |> Base.encode16(case: :lower)
     |> binary_part(0, 16)
   end
 
-  @doc """
-  The SQL of the price periods, for a CTE: `model`, `valid_from`,
-  `valid_until` (timestamps without a zone, UTC) and the four prices of one
-  token. It has no rows without prices.
-  """
+  @doc "Price rows for a request at a given date, speed and context length."
   def sql do
     rows =
-      for p <- periods() do
+      for p <- periods(), r <- rates(p) do
         "(#{quote_text(p.model)}, #{date(p.from, "-infinity")}, #{date(p.until, "infinity")}, " <>
+          "#{quote_text(r.speed)}, #{r.low}, #{r.high || "NULL"}::bigint, " <>
           Enum.map_join(
-            [p.input, p.cache_read, p.cache_write, p.output],
+            [r.input, r.cache_read, r.cache_write, r.output],
             ", ",
             &"#{&1 / 1_000_000}::float8"
           ) <> ")"
@@ -97,10 +133,10 @@ defmodule Geared.Activity.Prices do
 
     case rows do
       [] ->
-        "SELECT NULL::text AS model, NULL::timestamp AS valid_from, NULL::timestamp AS valid_until, 0::float8 AS input, 0::float8 AS cache_read, 0::float8 AS cache_write, 0::float8 AS output WHERE false"
+        "SELECT NULL::text AS model, NULL::timestamp AS valid_from, NULL::timestamp AS valid_until, NULL::text AS speed, 0 AS low, NULL::bigint AS high, 0::float8 AS input, 0::float8 AS cache_read, 0::float8 AS cache_write, 0::float8 AS output WHERE false"
 
       rows ->
-        "SELECT * FROM (VALUES #{Enum.join(rows, ", ")}) AS v(model, valid_from, valid_until, input, cache_read, cache_write, output)"
+        "SELECT * FROM (VALUES #{Enum.join(rows, ", ")}) AS v(model, valid_from, valid_until, speed, low, high, input, cache_read, cache_write, output)"
     end
   end
 
@@ -114,25 +150,60 @@ defmodule Geared.Activity.Prices do
   the model of each request at its time. Only a request reads its model,
   so the join does not read the data of the other events.
   """
-  def join_sql(e, p),
-    do:
-      "LEFT JOIN #{p} ON #{p}.model = CASE WHEN #{e}.kind = 'request' THEN #{e}.data->>'model' END AND #{e}.time >= #{p}.valid_from AND #{e}.time < #{p}.valid_until"
+  def join_sql(e, p) do
+    length =
+      Enum.map_join(
+        ~w(input_tokens cache_read_tokens cache_creation_tokens),
+        " + ",
+        &count_sql(e, &1)
+      )
 
-  @doc "Whether the agent reported the cost of the request in the event `e`."
-  def reported_sql(e),
-    do:
-      "(#{e}.data ? 'cost_usd' AND NOT coalesce((#{e}.data->>'cost_estimated')::boolean, false))"
+    """
+    LEFT JOIN #{p} ON #{p}.model = CASE WHEN #{e}.kind = 'request' THEN #{e}.data->>'model' END
+      AND #{e}.time >= #{p}.valid_from AND #{e}.time < #{p}.valid_until
+      AND #{p}.speed = coalesce(#{e}.data->>'speed', 'normal')
+      AND (#{length}) BETWEEN #{p}.low AND coalesce(#{p}.high, 'infinity'::float8)
+    """
+  end
+
+  defp count_sql(e, key), do: "coalesce((#{e}.data->>'#{key}')::float8, 0)"
+
+  @tokens [
+    {"input", "input_tokens"},
+    {"cache_read", "cache_read_tokens"},
+    {"cache_write", "cache_creation_tokens"},
+    {"output", "output_tokens"}
+  ]
+
+  @doc "Whether a request has a usable reported cost."
+  def reported_sql(e) do
+    counts = Enum.map_join(@tokens, ", ", fn {_, key} -> "(#{e}.data->>'#{key}')::bigint" end)
+    cost = "(#{e}.data->>'cost_usd')::float8"
+
+    """
+    (#{cost} IS NOT NULL AND NOT coalesce((#{e}.data->>'cost_estimated')::boolean, false)
+      AND (#{cost} > 0 OR (#{cost} = 0 AND greatest(0, #{counts}) = 0)))
+    """
+  end
 
   @doc "The estimate of each token type of the event `e` at the price `p`, as SQL."
   def parts_sql(e, p) do
-    for {part, tokens} <- [
-          {"input", "input_tokens"},
-          {"cache_read", "cache_read_tokens"},
-          {"cache_write", "cache_creation_tokens"},
-          {"output", "output_tokens"}
-        ],
-        into: %{},
-        do: {part, "coalesce((#{e}.data->>'#{tokens}')::float8, 0) * #{p}.#{part}"}
+    # Ultrafast changes from 3x to 6x at midnight Pacific on March 1.
+    factor =
+      "CASE WHEN #{p}.speed = 'ultrafast' AND #{p}.model IN (#{Enum.map_join(@ultra, ", ", &quote_text/1)}) AND #{e}.time >= '#{DateTime.to_naive(@ultra_end)}'::timestamp THEN 2 ELSE 1 END"
+
+    for {part, key} <- @tokens, into: %{} do
+      base = "#{count_sql(e, key)} * #{p}.#{part}"
+
+      amount =
+        if part == "cache_write" do
+          "(#{base} + #{count_sql(e, "cache_creation_1h_tokens")} * (2 * #{p}.input - #{p}.cache_write))"
+        else
+          base
+        end
+
+      {part, "#{amount} * #{factor}"}
+    end
   end
 
   @doc """
@@ -141,27 +212,38 @@ defmodule Geared.Activity.Prices do
   """
   def cost_sql(e, p) do
     estimate = parts_sql(e, p) |> Map.values() |> Enum.join(" + ")
-    # https://help.openai.com/en/articles/12642688
-    # Older events kept the ChatGPT account ID but dropped auth_mode.
+
     """
     CASE WHEN #{reported_sql(e)} THEN (#{e}.data->>'cost_usd')::float8
-         WHEN #{e}.agent = 'codex' AND #{e}.data->>'model' = 'codex-auto-review'
-          AND #{e}.time >= '2026-10-06'::timestamp
-          AND coalesce(lower(#{e}.attributes->>'auth_mode') = 'chatgpt',
-                       #{e}.attributes->>'user.account_id' ~ '[^[:space:]]') THEN 0::float8
+         WHEN #{included_sql(e)} THEN 0::float8
          ELSE #{estimate} END
     """
   end
 
-  @doc "Whether the cost of the event `e` with the price `p` is an estimate, as SQL."
-  def estimated_sql(e, p), do: "(NOT #{reported_sql(e)} AND #{p}.model IS NOT NULL)"
+  # https://help.openai.com/en/articles/12642688
+  # Older events kept the ChatGPT account ID but dropped auth_mode.
+  defp included_sql(e) do
+    """
+    (#{e}.agent = 'codex' AND #{e}.data->>'model' = 'codex-auto-review'
+      AND #{e}.time >= '2026-10-06'::timestamp
+      AND coalesce(lower(#{e}.attributes->>'auth_mode') = 'chatgpt',
+                   #{e}.attributes->>'user.account_id' ~ '[^[:space:]]'))
+    """
+  end
 
-  @doc """
-  The reported cost of a request from its event data, or nil when the cost
-  is an estimate or missing.
-  """
-  def reported(%{"cost_usd" => cost} = data) when is_number(cost),
-    do: if(data["cost_estimated"], do: nil, else: cost)
+  @doc "Whether the cost of the event `e` with the price `p` is an estimate, as SQL."
+  def estimated_sql(e, p),
+    do: "(NOT #{reported_sql(e)} AND #{p}.model IS NOT NULL AND #{included_sql(e)} IS NOT TRUE)"
+
+  @doc "The usable reported cost, or nil when the request needs a price."
+  def reported(%{"cost_usd" => cost} = data) when is_number(cost) and cost >= 0 do
+    cond do
+      data["cost_estimated"] -> nil
+      cost > 0 -> cost
+      Enum.any?(@tokens, fn {_, key} -> (data[key] || 0) > 0 end) -> nil
+      true -> cost
+    end
+  end
 
   def reported(_data), do: nil
 
@@ -170,7 +252,7 @@ defmodule Geared.Activity.Prices do
   normalized keys: `input_tokens` (without cache reads and writes),
   `cache_read_tokens`, `cache_creation_tokens` and `output_tokens`.
   """
-  def estimate(model, tokens, date \\ Date.utc_today()) do
+  def estimate(model, tokens, date \\ DateTime.utc_now()) do
     case split(model, tokens, date) do
       nil -> nil
       parts -> parts |> Map.values() |> Enum.sum()
@@ -181,20 +263,43 @@ defmodule Geared.Activity.Prices do
   The estimated cost of each token type in USD on the given date:
   `input`, `cache_read`, `cache_write` and `output`, or nil without a price.
   """
-  def split(model, tokens, date \\ Date.utc_today()) do
-    case price_on(model, date) do
-      nil ->
-        nil
-
-      p ->
-        %{
-          "input" => (tokens["input_tokens"] || 0) * p.input / 1_000_000,
-          "cache_read" => (tokens["cache_read_tokens"] || 0) * p.cache_read / 1_000_000,
-          "cache_write" => (tokens["cache_creation_tokens"] || 0) * p.cache_write / 1_000_000,
-          "output" => (tokens["output_tokens"] || 0) * p.output / 1_000_000
-        }
+  def split(model, tokens, date \\ DateTime.utc_now()) do
+    with prices when is_map(prices) <- million_prices(model, tokens, date) do
+      for {part, key} <- @tokens,
+          into: %{},
+          do: {part, (tokens[key] || 0) * prices[part] / 1_000_000}
     end
   end
+
+  @doc "USD per million tokens for this request, with a weighted price for mixed cache writes."
+  def million_prices(model, tokens, at) do
+    date = if is_struct(at, DateTime), do: DateTime.to_date(at), else: at
+    speed = tokens["speed"] || "normal"
+
+    size =
+      Enum.sum_by(~w(input_tokens cache_read_tokens cache_creation_tokens), &(tokens[&1] || 0))
+
+    with p when is_map(p) <- price_on(model, date),
+         r when is_map(r) <-
+           Enum.find(
+             rates(p),
+             &(&1.speed == speed and size >= &1.low and (is_nil(&1.high) or size <= &1.high))
+           ) do
+      writes = tokens["cache_creation_tokens"] || 0
+      share = if writes > 0, do: (tokens["cache_creation_1h_tokens"] || 0) / writes, else: 0
+      extra = if model in @ultra and speed == "ultrafast" and after_promotion?(at), do: 2, else: 1
+
+      %{
+        "input" => r.input * extra,
+        "cache_read" => r.cache_read * extra,
+        "cache_write" => (r.cache_write + share * (2 * r.input - r.cache_write)) * extra,
+        "output" => r.output * extra
+      }
+    end
+  end
+
+  defp after_promotion?(%DateTime{} = at), do: DateTime.compare(at, @ultra_end) != :lt
+  defp after_promotion?(%Date{} = day), do: after_promotion?(DateTime.new!(day, ~T[00:00:00]))
 
   defp price_on(model, date) do
     case Application.get_env(:geared, :model_prices, %{})[model] do

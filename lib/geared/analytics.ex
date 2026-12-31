@@ -42,8 +42,8 @@ defmodule Geared.Analytics do
   - `unpriced`: for each agent, the main sessions of the window that have
     no cost at any time, the most first.
   - `tokens` of all model requests, `priced_tokens` of the requests with a
-    cost, and their `share` (nil without tokens). A row of a session hour
-    adds its tokens in the share of its priced requests.
+    cost, and their `share` (nil without tokens). If any tokens lack a measured
+    count, `token_coverage_exact?` is false and both `priced_tokens` and `share` are nil.
   - `cost` and `estimated`: the spend, and the part of it that Geared
     estimated from tokens and list prices (`Geared.Activity.Prices`).
   - `at_least?`: some tokens have no price, so the spend is a lower
@@ -56,12 +56,11 @@ defmodule Geared.Analytics do
         "session_hours",
         filters,
         """
-        SELECT coalesce(sum(t), 0) AS tokens,
-          coalesce(sum(t * priced::float8 / requests) FILTER (WHERE requests > 0), 0) AS priced_tokens,
+        SELECT coalesce(sum(input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens), 0) AS tokens,
+          #{Rollups.priced_tokens_sql()} AS priced_tokens,
           coalesce(sum(cost), 0) AS cost, coalesce(sum(estimated_cost), 0) AS estimated,
           count(DISTINCT root) FILTER (WHERE events > 0) AS sessions
-        FROM (SELECT input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens AS t,
-          priced, requests, cost, estimated_cost, root, events FROM rows) r
+        FROM rows
         """
       )
 
@@ -88,11 +87,13 @@ defmodule Geared.Analytics do
 
     without = Enum.sum_by(unpriced, & &1.sessions)
 
-    share = if(t.tokens > 0, do: t.priced_tokens / t.tokens)
+    exact? = not is_nil(t.priced_tokens)
+    share = if(exact? and t.tokens > 0, do: t.priced_tokens / t.tokens)
 
     Map.merge(t, %{
       share: share,
-      at_least?: share != nil and share < 1,
+      token_coverage_exact?: exact?,
+      at_least?: not exact? or t.priced_tokens < t.tokens,
       session_share: if(t.sessions > 0, do: (t.sessions - without) / t.sessions),
       unpriced: unpriced
     })

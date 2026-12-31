@@ -367,8 +367,8 @@ defmodule Geared.Analytics.Trim do
       if long_spend - long_delivered >= 0.2 do
         finding(
           "long-sessions",
-          "Sessions over #{@long_session_hours} h: #{round(long_spend * 100)}% of the spend, #{round(long_delivered * 100)}% of the merges",
-          "#{s.long} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of the spend and are in #{round(long_delivered * 100)}% of the merged pull requests.",
+          "Sessions over #{@long_session_hours} h: #{round(long_spend * 100)}% of token cost, #{round(long_delivered * 100)}% of the merges",
+          "#{s.long} sessions longer than #{@long_session_hours} h took #{round(long_spend * 100)}% of token cost and are in #{round(long_delivered * 100)}% of the merged pull requests.",
           view("/sessions", filters, sort: "duration"),
           nil,
           "Long sessions read more context again on each turn. Compare their tasks before you change how people work."
@@ -531,13 +531,13 @@ defmodule Geared.Analytics.Trim do
   defp unused_cost(_names, usd, noun, _size),
     do: ["The #{noun} cost #{Format.usd(usd)} in context."]
 
-  # At least 40% of the spend never reached main (`Analytics.waste/1`).
+  # At least 40% of token cost came from work that did not reach main (`Analytics.waste/1`).
   # The link opens the sessions of all of it.
   defp waste(%{share: share} = w, filters) do
     if share != nil and share >= 0.4 and w.total >= 10 do
       finding(
         "spend-never-reached-main",
-        "#{round(share * 100)}% of the spend never reached main",
+        "#{round(share * 100)}% of token cost came from work that did not reach main",
         "Code sessions with no commit and closed pull requests took #{Format.usd(w.waste)} of #{Format.usd(w.total)}.",
         view("/waste", filters)
       )

@@ -31,7 +31,7 @@ Geared links AI coding sessions to GitHub pull requests. Compare merged pull req
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/images/mobile.png">
-  <img src="docs/images/overview.png" alt="Home shows 69 merged pull requests, $674.92 in token spend, 299.5 human hours and 801.3 agent hours.">
+  <img src="docs/images/overview.png" alt="Home shows 69 merged pull requests, $674.92 in token cost, 299.5 human hours and 801.3 agent hours.">
 </picture>
 
 *All screenshots show the same Community demo with 10 developers across 3 teams.*
@@ -84,13 +84,15 @@ You control [how long to keep the data](docs/data-reference.md) and [who can see
 
 The team merged 69 pull requests (PRs) with help from agents. Each dot represents one merged PR. Geared counts each PR once, even when several agents contributed.
 
-![Session cost per merged PR for 52 Claude Code changes and 17 Codex changes](docs/images/delivery.png)
+![Session token cost per merge for 52 Claude Code changes and 17 Codex changes](docs/images/delivery.png)
 
 ## Where did the budget go?
 
-Geared priced 360 of 376 sessions at $674.92 using API list prices. On December 18, spend reached $64.01. Select **View sessions** to see what drove that day's cost.
+Geared uses agent estimates or API list prices to estimate token cost. Your actual bill can differ because of subscriptions or discounts.
 
-![Daily token spend by agent with an average of $22.50 per day](docs/images/spend.png)
+Geared could price 360 of 376 sessions. Their estimated token cost was $674.92. On December 18, token cost reached $64.01. Select **View sessions** to see what drove that day's cost.
+
+![Daily token cost by agent with an average of $22.50 per day](docs/images/spend.png)
 
 ## How much attention did agents need?
 

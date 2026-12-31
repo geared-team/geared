@@ -3,7 +3,7 @@ defmodule GearedWeb.DeliveryViz do
   The charts of each merged change (`Geared.Analytics.Outcomes.merged/1`):
 
   - `lanes/1`: a lane for each person with a dot for each merged change,
-    under the spend and the merges of each bucket, each as a share of its
+    under the token cost and the merges of each bucket, each as a share of its
     own busiest bucket. Above 25 people, a lane for each team.
   - `cost_dots/1`: the cost of the sessions of each merged change, by
     agent, on a log scale, with the average of each agent and bucket.
@@ -81,7 +81,7 @@ defmodule GearedWeb.DeliveryViz do
   @doc """
   The lanes of `lanes/1`. `people` are rows with `person` and `spend`
   (`Geared.Analytics.People.numbers/1`) and `changes` the merged changes,
-  each with the team of its session. A person with spend or a merged
+  each with the team of its session. A person with token cost or a merged
   change gets a lane: changes without a person go to a "No person" lane.
 
   `team_of` maps a person to a team, or is nil without teams. The team of
@@ -254,17 +254,17 @@ defmodule GearedWeb.DeliveryViz do
     peaks =
       case {peak(buckets, spend), peak(buckets, merges)} do
         {nil, nil} -> ""
-        {same, same} -> " Spend and merges both peaked #{at(same, bucket)}."
+        {same, same} -> " Token cost and merges both peaked #{at(same, bucket)}."
         {nil, m} -> " Merges peaked #{at(m, bucket)}."
-        {s, nil} -> " Spend peaked #{at(s, bucket)}."
-        {s, m} -> " Spend peaked #{at(s, bucket)}, merges #{at(m, bucket)}."
+        {s, nil} -> " Token cost peaked #{at(s, bucket)}."
+        {s, m} -> " Token cost peaked #{at(s, bucket)}, merges #{at(m, bucket)}."
       end
 
     idle =
       case laid.idle do
         0 -> ""
-        1 -> " 1 person spent money and merged nothing."
-        n -> " #{n} people spent money and merged nothing."
+        1 -> " 1 person had token costs but no merges."
+        n -> " #{n} people had token costs but no merges."
       end
 
     by = if people > 0, do: " by #{count(people, "person", "people")}", else: ""
@@ -422,8 +422,8 @@ defmodule GearedWeb.DeliveryViz do
             x={"Merge time (#{@bucket} intervals)"}
             y={
               if @laid.kind == :teams,
-                do: "Spend (USD) and merges above, teams below",
-                else: "Spend (USD) and merges above, people below"
+                do: "Token cost (USD) and merges above, teams below",
+                else: "Token cost (USD) and merges above, people below"
             }
           />
           <GearedWeb.Charts.plot width={@width} height={@height}>
@@ -660,8 +660,8 @@ defmodule GearedWeb.DeliveryViz do
               <.th :if={@laid.kind == :people} csv="Team">Team</.th>
               <.th :if={@laid.kind == :teams} csv="People" right>People</.th>
               <.th csv="Merged changes" right>Merged changes</.th>
-              <.th csv="Spend" right>Spend</.th>
-              <.th csv="Spend per merged change" right>Spend per merged change</.th>
+              <.th csv="Token cost" right>Token cost</.th>
+              <.th csv="Token cost per merge" right>Token cost per merge</.th>
             </tr>
           </thead>
           <tbody>
@@ -728,7 +728,7 @@ defmodule GearedWeb.DeliveryViz do
       end
 
     [
-      {spend, "Spend", "fill-foreground", s},
+      {spend, "Token cost", "fill-foreground", s},
       {merges, "Merged changes", "fill-muted-foreground", m}
     ]
   end
@@ -746,15 +746,15 @@ defmodule GearedWeb.DeliveryViz do
   defp dot_style(:unknown, color), do: "fill: var(--card); stroke: #{color}"
   defp dot_style(_class, color), do: "fill: #{color}"
 
-  defp lane_note(%{merged: 0, spend: spend}), do: "0 · #{usd(spend)} spent"
+  defp lane_note(%{merged: 0, spend: spend}), do: "0 · #{usd(spend)} in tokens"
   defp lane_note(%{merged: n, per_change: nil}), do: "#{n} merged"
   defp lane_note(%{merged: n, per_change: per}), do: "#{n} · #{usd(per)} each"
 
   defp lane_title(lane) do
     people = if lane[:people], do: ", #{count(lane.people, "person", "people")}", else: ""
 
-    "#{lane.label}#{people}: #{count(lane.merged, "merged change")}, #{usd(lane.spend)} spend" <>
-      if(lane.per_change, do: ", #{usd(lane.per_change)} spend per merged change", else: "")
+    "#{lane.label}#{people}: #{count(lane.merged, "merged change")}, #{usd(lane.spend)} in token costs" <>
+      if(lane.per_change, do: ", #{usd(lane.per_change)} per merge", else: "")
   end
 
   @doc """
@@ -845,11 +845,11 @@ defmodule GearedWeb.DeliveryViz do
 
     ~H"""
     <div id={@id}>
-      <.switch id={@id} label="Cost per merged pull request">
+      <.switch id={@id} label="Session token cost per merge">
         <:chart>
           <GearedWeb.Charts.axes
             x={"Merge time (#{@bucket} intervals)"}
-            y="Cost per pull request (USD, log scale)"
+            y="Token cost per pull request (USD, log scale)"
           />
           <GearedWeb.Charts.plot width={@width} height={@height}>
             <g :for={{ty, label} <- @y_ticks}>

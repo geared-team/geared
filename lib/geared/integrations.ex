@@ -1,5 +1,5 @@
 defmodule Geared.Integrations do
-  @moduledoc "Instance credentials for GitHub and authenticated SMTP."
+  @moduledoc "Encrypted organization credentials for GitHub, SMTP and cost reports."
 
   import Ecto.Query
   alias Geared.Accounts.User
@@ -48,6 +48,25 @@ defmodule Geared.Integrations do
     end
   end
 
+  @providers [chatgpt: "ChatGPT Enterprise", claude: "Claude Enterprise"]
+  @services [:github, :smtp] ++ Keyword.keys(@providers)
+
+  def providers, do: @providers
+  def services, do: @services
+
+  def cost_report(%User{} = actor, provider, first, last)
+      when provider in [:chatgpt, :claude] do
+    with true <- Geared.Accounts.admin?(actor),
+         {:saved, key} <- resolve(provider) do
+      Geared.Billing.Client.fetch(provider, key, first, last)
+    else
+      false -> {:error, :forbidden}
+      state -> {:error, state}
+    end
+  end
+
+  defp overridden?(service) when service in [:chatgpt, :claude], do: false
+
   defp overridden?(:github),
     do:
       is_nil(Geared.Tenant.id()) and
@@ -79,13 +98,13 @@ defmodule Geared.Integrations do
     Plug.Crypto.KeyGenerator.generate(base, "geared integration #{service} v1")
   end
 
-  def save(actor, service, params) when service in [:github, :smtp] do
+  def save(actor, service, params) when service in @services do
     with {:ok, value} <- validate(service, params) do
       write(actor, service, value)
     end
   end
 
-  def clear(actor, service) when service in [:github, :smtp], do: write(actor, service, nil)
+  def clear(actor, service) when service in @services, do: write(actor, service, nil)
 
   defp write(%User{role: "admin", id: id}, service, value) when is_integer(id) do
     Repo.transact(fn ->
@@ -111,7 +130,7 @@ defmodule Geared.Integrations do
 
   defp persist(service, nil) do
     Repo.delete_all(from s in Setting, where: s.service == ^Atom.to_string(service))
-    %{github: "Removed the GitHub token", smtp: "Removed SMTP settings"}[service]
+    action(service, "Removed")
   end
 
   defp persist(service, value) do
@@ -122,7 +141,22 @@ defmodule Geared.Integrations do
       conflict_target: :service
     )
 
-    %{github: "Saved the GitHub token", smtp: "Saved SMTP settings"}[service]
+    action(service, "Saved")
+  end
+
+  defp action(:github, verb), do: "#{verb} the GitHub token"
+  defp action(:smtp, verb), do: "#{verb} SMTP settings"
+  defp action(provider, verb), do: "#{verb} the #{@providers[provider]} cost report key"
+
+  defp validate(:chatgpt, %{"token" => key, "workspace_id" => id}) do
+    if Geared.Billing.Client.valid_key?(:chatgpt, key) and
+         Geared.Billing.Client.valid_workspace?(id),
+       do: {:ok, %{"token" => key, "workspace_id" => id}},
+       else: {:error, :invalid}
+  end
+
+  defp validate(:claude, %{"token" => key}) do
+    if Geared.Billing.Client.valid_key?(:claude, key), do: {:ok, key}, else: {:error, :invalid}
   end
 
   defp validate(:github, %{"token" => token}) when is_binary(token) do

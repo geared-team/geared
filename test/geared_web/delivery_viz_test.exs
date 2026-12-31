@@ -142,13 +142,13 @@ defmodule GearedWeb.DeliveryVizTest do
         )
 
       assert text.headline ==
-               "2 changes merged by 2 people. Spend peaked in the week of Nov 9, merges in the week of Nov 16."
+               "2 changes merged by 2 people. Token cost peaked in the week of Nov 9, merges in the week of Nov 16."
 
       assert text.takeaway ==
-               "ana merged the most changes (1). 1 person spent money and merged nothing."
+               "ana merged the most changes (1). 1 person had token costs but no merges."
 
       same = DeliveryViz.lanes_text(laid, changes, [b1, b2], %{b2 => 5.0}, %{b2 => 2}, "week")
-      assert same.headline =~ "Spend and merges both peaked in the week of Nov 16."
+      assert same.headline =~ "Token cost and merges both peaked in the week of Nov 16."
 
       nobody = [change(3, nil)]
       laid = DeliveryViz.lanes([], nobody, nil)
